@@ -1,0 +1,159 @@
+"""
+Pipeline de scoring en producción.
+
+Flujo por estudiante:
+  1. Cargar registros del semestre desde BD
+  2. Extraer features por capa (StudentFeatureExtractor)
+  3. Puntuar cada capa disponible (scorer.score_single_layer)
+  4. Agregar scores en StudentRiskProfile
+  5. Guardar StudentLayerScore + StudentRiskProfile en BD
+  6. Generar Alert si risk_level >= medium
+"""
+
+from django.utils import timezone
+
+from .feature_extractor import StudentFeatureExtractor
+from .scorer import aggregate_risk_scores, score_single_layer
+
+
+def score_student(student, enrollment_semester: str, verbose: bool = False) -> dict:
+    """
+    Ejecuta el scoring completo para un estudiante en un semestre dado.
+
+    Returns:
+        dict con risk_profile, layer_scores y alert (o None si no aplica).
+    """
+    log = print if verbose else lambda *a, **kw: None
+    log(f"\n[Scoring] {student.student_id} | {enrollment_semester}")
+
+    extractor = StudentFeatureExtractor(student, enrollment_semester)
+
+    if not extractor.has_minimum_data():
+        log("  Sin datos para este semestre — skip")
+        return {'status': 'no_data'}
+
+    available = extractor.available_layers()
+    log(f"  Capas disponibles: {available}")
+
+    # Cargar modelos activos de la BD
+    from ml.models import AnomalyLayer, LayerModel, StudentLayerScore, StudentRiskProfile
+
+    layer_results = {}
+
+    for layer_name in available:
+        try:
+            layer_obj = AnomalyLayer.objects.get(name=layer_name, is_active=True)
+            layer_model = LayerModel.objects.get(layer=layer_obj, is_active=True)
+        except (AnomalyLayer.DoesNotExist, LayerModel.DoesNotExist):
+            log(f"  [{layer_name}] Sin modelo activo — skip")
+            continue
+
+        features_df = extractor.get_features_for_layer(layer_name)
+        result = score_single_layer(features_df, layer_model)
+        result['weight'] = layer_obj.weight
+        layer_results[layer_name] = result
+
+        log(f"  [{layer_name}] cluster={result['cluster_id']} "
+            f"struct={result['cluster_risk_score']:.2f} "
+            f"anom={result['anomaly_score']:.2f} "
+            f"final={result['final_layer_score']:.2f} "
+            f"trigger={result['trigger_type']}")
+
+        # Guardar StudentLayerScore (upsert por semestre)
+        StudentLayerScore.objects.update_or_create(
+            student=student,
+            layer=layer_obj,
+            enrollment_semester=enrollment_semester,
+            defaults={
+                'cluster_profile':    result['cluster_profile'],
+                'cluster_risk_score': result['cluster_risk_score'],
+                'anomaly_score':      result['anomaly_score'],
+                'final_layer_score':  result['final_layer_score'],
+                'trigger_type':       result['trigger_type'],
+            },
+        )
+
+    if not layer_results:
+        log("  Sin modelos activos para ninguna capa")
+        return {'status': 'no_models'}
+
+    # Agregar scores globales
+    aggregated = aggregate_risk_scores(layer_results)
+    log(f"  GLOBAL → score={aggregated['total_risk_score']:.2f} "
+        f"level={aggregated['risk_level'].upper()} "
+        f"triggered={aggregated['triggered_layer_names']}")
+
+    # Guardar StudentRiskProfile (upsert)
+    risk_profile, created = StudentRiskProfile.objects.update_or_create(
+        student=student,
+        enrollment_semester=enrollment_semester,
+        defaults={
+            'total_risk_score': aggregated['total_risk_score'],
+            'risk_level':       aggregated['risk_level'],
+        },
+    )
+    # Actualizar capas disparadas
+    triggered_layers = AnomalyLayer.objects.filter(
+        name__in=aggregated['triggered_layer_names']
+    )
+    risk_profile.triggered_layers.set(triggered_layers)
+
+    # Generar Alert si aplica
+    alert = _generate_alert_if_needed(student, risk_profile, enrollment_semester)
+
+    return {
+        'status':       'ok',
+        'risk_level':   aggregated['risk_level'],
+        'risk_score':   aggregated['total_risk_score'],
+        'risk_profile': risk_profile,
+        'alert':        alert,
+    }
+
+
+def score_all_students(enrollment_semester: str, verbose: bool = True) -> dict:
+    """
+    Puntúa todos los estudiantes que tienen registros en el semestre dado.
+    Retorna un resumen con conteos por risk_level.
+    """
+    from students.models import Student
+
+    students = Student.objects.filter(
+        academic_records__enrollment_semester=enrollment_semester
+    ).distinct()
+
+    total = students.count()
+    summary = {'low': 0, 'medium': 0, 'high': 0, 'critical': 0, 'no_data': 0}
+
+    for i, student in enumerate(students, 1):
+        if verbose:
+            print(f"[{i}/{total}] {student.student_id}", end=' ')
+        result = score_student(student, enrollment_semester, verbose=False)
+        level = result.get('risk_level', 'no_data')
+        summary[level] = summary.get(level, 0) + 1
+        if verbose:
+            print(f"→ {level}")
+
+    return summary
+
+
+# ---------------------------------------------------------------------------
+# Generación de alertas
+# ---------------------------------------------------------------------------
+
+def _generate_alert_if_needed(student, risk_profile, enrollment_semester):
+    """Crea o actualiza una alerta si el risk_level es medium o superior."""
+    from alerts.models import Alert
+
+    if risk_profile.risk_level == 'low':
+        return None
+
+    alert, created = Alert.objects.update_or_create(
+        student=student,
+        enrollment_semester=enrollment_semester,
+        defaults={
+            'risk_profile':  risk_profile,
+            'risk_level':    risk_profile.risk_level,
+            'status':        'new',
+        },
+    )
+    return alert
