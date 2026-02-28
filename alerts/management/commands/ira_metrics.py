@@ -147,7 +147,7 @@ class Command(BaseCommand):
 
         # ── 5. Importaciones recientes ────────────────────────────────────
         self._section('5. Importaciones Recientes (ultimas 10)')
-        batches = ImportBatch.objects.order_by('-created_at')[:10]
+        batches = list(ImportBatch.objects.order_by('-created_at')[:10])
         if not batches:
             self.stdout.write('  Sin importaciones registradas.')
         else:

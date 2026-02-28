@@ -191,24 +191,22 @@ def _generate_alert_if_needed(student, risk_profile, enrollment_semester, trigge
         )
 
     # Alerta existente: actualizar datos de riesgo sin tocar status
-    existing.risk_profile   = risk_profile
-    existing.risk_level     = risk_profile.risk_level
+    existing.risk_profile    = risk_profile
+    existing.risk_level      = risk_profile.risk_level
     existing.trigger_context = trigger_context
+    fields_to_save = ['risk_profile', 'risk_level', 'trigger_context']
 
     # Reactivar solo si estaba cerrada y el riesgo volvió a nivel relevante
     if existing.status in ('resolved', 'dismissed'):
-        existing.status         = 'new'
-        existing.reviewed_at    = None
-        existing.reviewed_by    = None
-        # Regenerar acción sugerida al reabrir
+        existing.status           = 'new'
+        existing.reviewed_at      = None
+        existing.reviewed_by      = None
         existing.suggested_action = build_suggested_action(
             risk_level=risk_profile.risk_level,
             trigger_context=trigger_context,
             triggered_layers=triggered_layer_names,
         )
+        fields_to_save += ['status', 'reviewed_at', 'reviewed_by', 'suggested_action']
 
-    existing.save(update_fields=[
-        'risk_profile', 'risk_level', 'trigger_context',
-        'status', 'reviewed_at', 'reviewed_by', 'suggested_action',
-    ])
+    existing.save(update_fields=fields_to_save)
     return existing

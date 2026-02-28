@@ -100,7 +100,7 @@ def resolve_alert(alert, reviewed_by, notes: str = '') -> None:
     alert.reviewed_at = timezone.now()
     if notes:
         alert.notes = (alert.notes + '\n' + notes).strip() if alert.notes else notes
-    alert.save()
+    alert.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'notes'])
 
 
 def dismiss_alert(alert, reviewed_by, notes: str = '') -> None:
@@ -110,7 +110,7 @@ def dismiss_alert(alert, reviewed_by, notes: str = '') -> None:
     alert.reviewed_at = timezone.now()
     if notes:
         alert.notes = (alert.notes + '\n' + notes).strip() if alert.notes else notes
-    alert.save()
+    alert.save(update_fields=['status', 'reviewed_by', 'reviewed_at', 'notes'])
 
 
 # ---------------------------------------------------------------------------

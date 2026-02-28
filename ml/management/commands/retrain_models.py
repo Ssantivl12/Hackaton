@@ -119,12 +119,10 @@ class Command(BaseCommand):
                 result = self._process_layer(
                     layer_name, config, df, run, dry_run, force_activate, min_delta
                 )
-                if result == 'activated':
+                if result in ('activated', 'forced', 'first_model'):
                     layers_activated.append(layer_name)
                 elif result == 'rejected':
                     layers_rejected.append(layer_name)
-                elif result == 'first_model':
-                    layers_activated.append(layer_name)
             except Exception as exc:
                 layers_failed.append(layer_name)
                 self.stdout.write(self.style.ERROR(f'  ERROR en {layer_name}: {exc}'))

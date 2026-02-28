@@ -65,11 +65,15 @@ class TeacherExcelImportService:
         batch.status = 'validated'
         batch.save(update_fields=['status', 'updated_at'])
 
-        processed_rows, failed_rows, processed_keys = self._persist_rows(
+        processed_rows, failed_rows, processed_keys, student_cache = self._persist_rows(
             batch=batch,
             normalized_df=validation.normalized_df,
         )
-        scoring_summary = self._run_scoring(batch=batch, processed_keys=processed_keys)
+        scoring_summary = self._run_scoring(
+            batch=batch,
+            processed_keys=processed_keys,
+            student_cache=student_cache,
+        )
 
         batch.processed_rows = processed_rows
         batch.failed_rows = failed_rows
@@ -131,10 +135,11 @@ class TeacherExcelImportService:
         self,
         batch: ImportBatch,
         normalized_df: pd.DataFrame,
-    ) -> tuple[int, int, set[tuple[str, str]]]:
+    ) -> tuple[int, int, set[tuple[str, str]], dict[str, Any]]:
         processed_rows = 0
         failed_rows = 0
         processed_keys: set[tuple[str, str]] = set()
+        student_cache: dict[str, Any] = {}  # student_id → Student instance
 
         for idx, row in normalized_df.iterrows():
             row_number = idx + 2
@@ -150,6 +155,7 @@ class TeacherExcelImportService:
 
                     processed_rows += 1
                     processed_keys.add((student.student_id, semester))
+                    student_cache[student.student_id] = student
 
                     action = (
                         f"student={'created' if student_created else 'updated'}, "
@@ -184,22 +190,24 @@ class TeacherExcelImportService:
                     message=str(exc),
                 )
 
-        return processed_rows, failed_rows, processed_keys
+        return processed_rows, failed_rows, processed_keys, student_cache
 
     def _run_scoring(
         self,
         batch: ImportBatch,
         processed_keys: set[tuple[str, str]],
+        student_cache: dict[str, Any] | None = None,
     ) -> dict[str, Any]:
         risk_summary = {'low': 0, 'medium': 0, 'high': 0, 'critical': 0}
         alerts_generated_or_updated = 0
         no_data = 0
         no_models = 0
         scoring_errors = 0
+        cache = student_cache or {}
 
         for student_id, semester in sorted(processed_keys):
             try:
-                student = Student.objects.get(student_id=student_id)
+                student = cache.get(student_id) or Student.objects.get(student_id=student_id)
                 result = score_student(student, semester, verbose=False)
                 status = result.get('status')
 
