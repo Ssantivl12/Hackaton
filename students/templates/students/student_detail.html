@@ -1,0 +1,192 @@
+{% extends 'base.html' %}
+
+{% block title %}{{ student.student_id }}{% endblock %}
+{% block page_title %}Perfil de Estudiante{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Breadcrumb -->
+  <div class="flex items-center gap-2 text-sm text-slate-500">
+    <a href="/alerts/" class="hover:text-blue-600 transition-colors">Alertas</a>
+    <i data-lucide="chevron-right" class="w-4 h-4"></i>
+    <span class="text-slate-900 font-medium">{{ student.student_id }}</span>
+  </div>
+
+  <!-- ── Info básica ──────────────────────────────────────────── -->
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+    <div class="flex flex-col sm:flex-row sm:items-start gap-4">
+      <div class="w-14 h-14 rounded-xl bg-blue-100 flex items-center justify-center flex-shrink-0">
+        <i data-lucide="user" class="w-7 h-7 text-blue-600"></i>
+      </div>
+      <div class="flex-1 min-w-0">
+        <h1 class="text-2xl font-display font-bold tracking-tight text-slate-900">
+          {{ student.student_id }}
+        </h1>
+        <p class="text-slate-500 text-sm mt-0.5">{{ student.career_code }} · Ingreso {{ student.entry_year }}</p>
+        <div class="flex flex-wrap gap-3 mt-3 text-xs text-slate-600">
+          {% if student.age %}<span class="flex items-center gap-1"><i data-lucide="calendar" class="w-3.5 h-3.5"></i>{{ student.age }} años</span>{% endif %}
+          {% if student.gender %}<span>{{ student.get_gender_display }}</span>{% endif %}
+          {% if student.contact_email %}<span class="flex items-center gap-1"><i data-lucide="mail" class="w-3.5 h-3.5"></i>{{ student.contact_email }}</span>{% endif %}
+          {% if student.contact_phone %}<span class="flex items-center gap-1"><i data-lucide="phone" class="w-3.5 h-3.5"></i>{{ student.contact_phone }}</span>{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Historial de riesgo ───────────────────────────────────── -->
+  {% if risk_profiles %}
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+    <div class="px-6 py-4 border-b border-slate-100">
+      <h2 class="font-display font-semibold text-slate-900">Historial de Riesgo por Semestre</h2>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Semestre</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Score</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Nivel</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Capas activadas</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Calculado</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for rp in risk_profiles %}
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-3 font-semibold text-slate-700">{{ rp.enrollment_semester }}</td>
+            <td class="px-4 py-3 text-center font-mono text-sm font-semibold text-slate-700">{{ rp.total_risk_score|floatformat:2 }}</td>
+            <td class="px-4 py-3 text-center">
+              {% include 'partials/risk_badge.html' with level=rp.risk_level %}
+            </td>
+            <td class="px-4 py-3">
+              <div class="flex flex-wrap gap-1">
+                {% for layer in rp.triggered_layers.all %}
+                  <span class="px-2 py-0.5 text-xs bg-blue-50 text-blue-700 border border-blue-200 rounded">{{ layer.display_name }}</span>
+                {% empty %}
+                  <span class="text-xs text-slate-400">—</span>
+                {% endfor %}
+              </div>
+            </td>
+            <td class="px-4 py-3 text-xs text-slate-400">{{ rp.computed_at|date:"d M Y H:i" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── Scores por capa ─────────────────────────────────────── -->
+  {% if layer_scores %}
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+    <div class="px-6 py-4 border-b border-slate-100">
+      <h2 class="font-display font-semibold text-slate-900">Scores por Capa</h2>
+      <p class="text-xs text-slate-400 mt-0.5">Pista A = Cluster estructural · Pista B = Isolation Forest</p>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Semestre</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Capa</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Pista A</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Pista B</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Score Final</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Tipo</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for ls in layer_scores %}
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2 text-slate-600">{{ ls.enrollment_semester }}</td>
+            <td class="px-4 py-2 font-medium text-slate-700">{{ ls.layer.display_name }}</td>
+            <td class="px-4 py-2 text-center font-mono text-xs">{{ ls.cluster_risk_score|floatformat:2 }}</td>
+            <td class="px-4 py-2 text-center font-mono text-xs">{{ ls.anomaly_score|floatformat:2 }}</td>
+            <td class="px-4 py-2 text-center font-mono text-xs font-semibold text-slate-700">{{ ls.final_layer_score|floatformat:2 }}</td>
+            <td class="px-4 py-2 text-center">
+              {% if ls.trigger_type == 'both' %}
+                <span class="px-2 py-0.5 rounded text-xs bg-red-100 text-red-700">Ambas</span>
+              {% elif ls.trigger_type == 'structural' %}
+                <span class="px-2 py-0.5 rounded text-xs bg-blue-100 text-blue-700">Estructural</span>
+              {% elif ls.trigger_type == 'behavioral' %}
+                <span class="px-2 py-0.5 rounded text-xs bg-orange-100 text-orange-700">Conductual</span>
+              {% else %}
+                <span class="text-xs text-slate-400">—</span>
+              {% endif %}
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── Historial académico ──────────────────────────────────── -->
+  {% if academic_records %}
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+    <div class="px-6 py-4 border-b border-slate-100">
+      <h2 class="font-display font-semibold text-slate-900">Historial Académico</h2>
+    </div>
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Semestre</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Promedio</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Reprobadas</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Créditos</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Tendencia</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for ar in academic_records %}
+          <tr class="hover:bg-slate-50">
+            <td class="px-4 py-2 font-medium text-slate-700">{{ ar.enrollment_semester }}</td>
+            <td class="px-4 py-2 text-center font-mono text-sm">{{ ar.current_avg_grade|floatformat:1|default:"—" }}</td>
+            <td class="px-4 py-2 text-center {% if ar.failed_courses_current > 0 %}text-red-600 font-semibold{% else %}text-slate-500{% endif %}">{{ ar.failed_courses_current }}</td>
+            <td class="px-4 py-2 text-center text-slate-500">{{ ar.credits_passed }}/{{ ar.credits_enrolled }}</td>
+            <td class="px-4 py-2 text-center text-slate-500 text-xs">{{ ar.get_academic_performance_trend_display|default:"—" }}</td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+  </div>
+  {% endif %}
+
+  <!-- ── Alertas del estudiante ───────────────────────────────── -->
+  {% if alerts %}
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+    <div class="px-6 py-4 border-b border-slate-100">
+      <h2 class="font-display font-semibold text-slate-900">Alertas del Estudiante</h2>
+    </div>
+    <div class="divide-y divide-slate-100">
+      {% for a in alerts %}
+      <div class="px-6 py-3 flex items-center justify-between hover:bg-slate-50 transition-colors">
+        <div class="flex items-center gap-3">
+          {% include 'partials/risk_badge.html' with level=a.risk_level %}
+          <span class="text-sm text-slate-700">{{ a.enrollment_semester }}</span>
+          <span class="text-xs text-slate-400">{{ a.created_at|date:"d M Y" }}</span>
+        </div>
+        <div class="flex items-center gap-2">
+          {% if a.status == 'new' %}
+            <span class="px-2 py-0.5 rounded text-xs bg-slate-100 text-slate-600">Nueva</span>
+          {% elif a.status == 'in_review' %}
+            <span class="px-2 py-0.5 rounded text-xs bg-blue-100 text-blue-700">En Revisión</span>
+          {% elif a.status == 'resolved' %}
+            <span class="px-2 py-0.5 rounded text-xs bg-green-100 text-green-700">Resuelta</span>
+          {% else %}
+            <span class="px-2 py-0.5 rounded text-xs bg-slate-100 text-slate-500">Descartada</span>
+          {% endif %}
+          <a href="/alerts/{{ a.pk }}/" class="text-xs text-blue-600 hover:text-blue-700 font-medium">Ver →</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

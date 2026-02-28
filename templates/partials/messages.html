@@ -1,0 +1,15 @@
+{% if messages %}
+<div class="px-6 md:px-8 pt-4 space-y-2 max-w-7xl mx-auto w-full">
+  {% for message in messages %}
+    <div class="flex items-start gap-3 px-4 py-3 rounded-lg border text-sm font-medium
+                {% if message.tags == 'success' %}bg-green-50 border-green-200 text-green-800
+                {% elif message.tags == 'error' %}bg-red-50 border-red-200 text-red-800
+                {% elif message.tags == 'warning' %}bg-yellow-50 border-yellow-200 text-yellow-800
+                {% else %}bg-blue-50 border-blue-200 text-blue-800{% endif %}">
+      <i data-lucide="{% if message.tags == 'success' %}check-circle-2{% elif message.tags == 'error' %}alert-circle{% elif message.tags == 'warning' %}alert-triangle{% else %}info{% endif %}"
+         class="w-4 h-4 flex-shrink-0 mt-0.5"></i>
+      <span>{{ message }}</span>
+    </div>
+  {% endfor %}
+</div>
+{% endif %}

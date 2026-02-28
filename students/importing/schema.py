@@ -174,6 +174,132 @@ TEACHER_TEMPLATE_V1_COLUMNS: tuple[ColumnSpec, ...] = (
         description="Academic performance trend.",
         choices=("ascending", "stable", "descending", "critical"),
     ),
+    # -----------------------------------------------------------------------
+    # Datos personales del estudiante (→ Student model)
+    # -----------------------------------------------------------------------
+    ColumnSpec(
+        name="age",
+        dtype="integer",
+        required=False,
+        description="Age of the student at enrollment.",
+        min_value=15,
+        max_value=80,
+    ),
+    ColumnSpec(
+        name="civil_status",
+        dtype="enum",
+        required=False,
+        description="Civil status of the student.",
+        choices=("single", "married", "union", "divorced", "widowed"),
+    ),
+    ColumnSpec(
+        name="has_dependents",
+        dtype="boolean",
+        required=False,
+        description="Whether the student has dependents (children, spouse, etc.).",
+    ),
+    ColumnSpec(
+        name="admission_exam_score",
+        dtype="float",
+        required=False,
+        description="Admission exam score (0-100).",
+        min_value=0.0,
+        max_value=100.0,
+    ),
+    # -----------------------------------------------------------------------
+    # Datos financieros / socioeconómicos (→ FinancialRecord model)
+    # -----------------------------------------------------------------------
+    ColumnSpec(
+        name="tuition_payment_status",
+        dtype="enum",
+        required=False,
+        description="Current tuition payment status.",
+        choices=("current", "overdue_1", "overdue_2plus", "agreement"),
+    ),
+    ColumnSpec(
+        name="months_overdue",
+        dtype="integer",
+        required=False,
+        description="Number of months overdue on tuition.",
+        min_value=0,
+    ),
+    ColumnSpec(
+        name="has_scholarship",
+        dtype="boolean",
+        required=False,
+        description="Whether the student holds a scholarship.",
+    ),
+    ColumnSpec(
+        name="scholarship_percentage",
+        dtype="float",
+        required=False,
+        description="Scholarship coverage percentage (0-100).",
+        min_value=0.0,
+        max_value=100.0,
+    ),
+    ColumnSpec(
+        name="scholarship_at_risk",
+        dtype="boolean",
+        required=False,
+        description="Whether the scholarship is at risk of being lost.",
+    ),
+    ColumnSpec(
+        name="family_income_bracket",
+        dtype="enum",
+        required=False,
+        description="Family monthly income bracket.",
+        choices=("low", "medium_low", "medium_high", "high"),
+    ),
+    ColumnSpec(
+        name="works_while_studying",
+        dtype="boolean",
+        required=False,
+        description="Whether the student works while studying.",
+    ),
+    ColumnSpec(
+        name="work_hours_per_week",
+        dtype="integer",
+        required=False,
+        description="Hours per week the student works.",
+        min_value=0,
+    ),
+    # -----------------------------------------------------------------------
+    # Datos de matrícula (→ EnrollmentRecord model)
+    # -----------------------------------------------------------------------
+    ColumnSpec(
+        name="days_to_enrollment",
+        dtype="integer",
+        required=False,
+        description="Days elapsed from application to enrollment.",
+        min_value=0,
+    ),
+    ColumnSpec(
+        name="enrollment_changes_count",
+        dtype="integer",
+        required=False,
+        description="Number of enrollment changes made.",
+        min_value=0,
+    ),
+    ColumnSpec(
+        name="career_change_history",
+        dtype="integer",
+        required=False,
+        description="Number of career changes in the student's history.",
+        min_value=0,
+    ),
+    ColumnSpec(
+        name="previous_dropout_attempt",
+        dtype="boolean",
+        required=False,
+        description="Whether the student has previously dropped out.",
+    ),
+    ColumnSpec(
+        name="enrollment_modality",
+        dtype="enum",
+        required=False,
+        description="Enrollment modality.",
+        choices=("presential", "online", "hybrid"),
+    ),
 )
 
 

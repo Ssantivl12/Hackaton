@@ -34,6 +34,9 @@ def find_optimal_k(X_scaled: np.ndarray, k_range=range(2, 8)) -> tuple[int, dict
         labels = km.fit_predict(X_scaled)
         if len(set(labels)) > 1:
             scores[k] = round(silhouette_score(X_scaled, labels), 4)
+    if not scores:
+        # No se pudo separar en clusters (datos sin varianza suficiente)
+        return min(k_range), {}
     best_k = max(scores, key=scores.get)
     return best_k, scores
 
@@ -50,11 +53,11 @@ def label_clusters_by_dropout(
     """
     Etiqueta cada clúster según la proporción de estudiantes con Target='Dropout'.
 
-    Umbrales:
-      >= 60%  → critical
-      >= 40%  → high
-      >= 20%  → medium
-      <  20%  → low
+    Umbrales (recalibrados para distribucion mas realista):
+      >= 70%  → critical  (antes 60%: umbral muy agresivo con dataset ~32% dropout)
+      >= 50%  → high      (antes 40%)
+      >= 30%  → medium    (antes 20%)
+      <  30%  → low
     """
     is_dropout = (target_series == 'Dropout').values
     result = {}
@@ -64,11 +67,11 @@ def label_clusters_by_dropout(
             result[cid] = 'low'
             continue
         dropout_rate = is_dropout[mask].mean()
-        if dropout_rate >= 0.60:
+        if dropout_rate >= 0.70:
             result[cid] = 'critical'
-        elif dropout_rate >= 0.40:
+        elif dropout_rate >= 0.50:
             result[cid] = 'high'
-        elif dropout_rate >= 0.20:
+        elif dropout_rate >= 0.30:
             result[cid] = 'medium'
         else:
             result[cid] = 'low'
@@ -109,7 +112,12 @@ def train_layer(
     optimal_k, sil_by_k = find_optimal_k(X_scaled)
     kmeans = KMeans(n_clusters=optimal_k, init='k-means++', n_init=10, random_state=42)
     cluster_labels = kmeans.fit_predict(X_scaled)
-    final_silhouette = silhouette_score(X_scaled, cluster_labels)
+    n_unique_clusters = len(set(cluster_labels))
+    if n_unique_clusters < 2:
+        # Datos sin varianza suficiente (ej. todas las features son NaN → imputed a igual valor)
+        final_silhouette = 0.0
+    else:
+        final_silhouette = silhouette_score(X_scaled, cluster_labels)
 
     # 4. Isolation Forest
     iforest = IsolationForest(

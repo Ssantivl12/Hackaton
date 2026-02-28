@@ -218,14 +218,27 @@ class StudentFeatureExtractor:
         """
         Features: tuition_current, has_scholarship, is_debtor,
                   mother_occupation, father_occupation, financial_risk_score
+
+        Cuando no hay FinancialRecord se retornan NaN para que el KNNImputer
+        use la distribución del entrenamiento (evita asumir riesgo=0 ó riesgo=1).
         """
         f = self.fin
-        s = self.student
 
-        tuition_current = 1 if (f and f.tuition_payment_status == 'current') else 0
-        has_scholarship = int(f.has_scholarship) if f else 0
-        is_debtor = 1 if (f and f.months_overdue > 0) else 0
-        income = f.family_income_bracket if f else None
+        if f is None:
+            # Sin registro financiero: NaN → el imputer elige el valor más probable
+            return pd.DataFrame([{
+                'tuition_current':      np.nan,
+                'has_scholarship':      np.nan,
+                'is_debtor':            np.nan,
+                'mother_occupation':    np.nan,
+                'father_occupation':    np.nan,
+                'financial_risk_score': np.nan,
+            }])
+
+        tuition_current = 1.0 if f.tuition_payment_status == 'current' else 0.0
+        has_scholarship = float(f.has_scholarship)
+        is_debtor = 1.0 if f.months_overdue > 0 else 0.0
+        income = f.family_income_bracket
         occupation_proxy = INCOME_BRACKET_TO_OCCUPATION.get(income, np.nan)
         financial_risk_score = max(
             0.0,
@@ -233,9 +246,9 @@ class StudentFeatureExtractor:
         )
 
         return pd.DataFrame([{
-            'tuition_current':      float(tuition_current),
-            'has_scholarship':      float(has_scholarship),
-            'is_debtor':            float(is_debtor),
+            'tuition_current':      tuition_current,
+            'has_scholarship':      has_scholarship,
+            'is_debtor':            is_debtor,
             'mother_occupation':    float(occupation_proxy),
             'father_occupation':    float(occupation_proxy),
             'financial_risk_score': financial_risk_score,

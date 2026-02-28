@@ -1,0 +1,266 @@
+{% extends 'base.html' %}
+
+{% block title %}Panel Principal{% endblock %}
+{% block page_title %}Panel Principal{% endblock %}
+
+{% block extra_head %}
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4/dist/chart.umd.min.js"></script>
+{% endblock %}
+
+{% block content %}
+<div class="space-y-8">
+
+  <!-- Encabezado de página -->
+  <div>
+    <h1 class="text-3xl font-display font-bold tracking-tight text-slate-900 mb-1">Vista General</h1>
+    <p class="text-slate-500 text-base">Métricas clave del Índice de Riesgo de Abandono (IRA).</p>
+  </div>
+
+  <!-- ── KPI Cards ─────────────────────────────────────────────── -->
+  <div class="grid grid-cols-1 sm:grid-cols-2 lg:grid-cols-5 gap-4">
+
+    <!-- Total Estudiantes -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <div class="flex items-center justify-between pb-2">
+        <p class="text-sm font-medium text-slate-500">Total Estudiantes</p>
+        <div class="p-2 rounded-lg bg-blue-50 text-blue-600">
+          <i data-lucide="users" class="w-[18px] h-[18px]"></i>
+        </div>
+      </div>
+      <h2 class="text-3xl font-display font-bold tracking-tight text-slate-900">{{ total_students }}</h2>
+      <p class="text-xs text-slate-400 mt-1">Estudiantes registrados</p>
+    </div>
+
+    <!-- Alertas Críticas -->
+    <div class="bg-red-50/60 border border-red-200/60 rounded-xl shadow-sm p-5">
+      <div class="flex items-center justify-between pb-2">
+        <p class="text-sm font-medium text-red-700">Alertas Críticas</p>
+        <div class="p-2 rounded-lg bg-red-100 text-red-600">
+          <i data-lucide="alert-triangle" class="w-[18px] h-[18px]"></i>
+        </div>
+      </div>
+      <h2 class="text-3xl font-display font-bold tracking-tight text-red-700">{{ critical_alerts }}</h2>
+      <p class="text-xs text-red-400 mt-1">Requieren atención inmediata</p>
+    </div>
+
+    <!-- Alertas Altas -->
+    <div class="bg-orange-50/60 border border-orange-200/60 rounded-xl shadow-sm p-5">
+      <div class="flex items-center justify-between pb-2">
+        <p class="text-sm font-medium text-orange-700">Alertas Altas</p>
+        <div class="p-2 rounded-lg bg-orange-100 text-orange-600">
+          <i data-lucide="alert-circle" class="w-[18px] h-[18px]"></i>
+        </div>
+      </div>
+      <h2 class="text-3xl font-display font-bold tracking-tight text-orange-700">{{ high_alerts }}</h2>
+      <p class="text-xs text-orange-400 mt-1">Riesgo alto activo</p>
+    </div>
+
+    <!-- Nuevas sin atender -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <div class="flex items-center justify-between pb-2">
+        <p class="text-sm font-medium text-slate-500">Sin Atender</p>
+        <div class="p-2 rounded-lg bg-slate-100 text-slate-500">
+          <i data-lucide="clock" class="w-[18px] h-[18px]"></i>
+        </div>
+      </div>
+      <h2 class="text-3xl font-display font-bold tracking-tight text-slate-900">{{ new_unattended }}</h2>
+      <p class="text-xs text-slate-400 mt-1">Alertas nuevas sin revisar</p>
+    </div>
+
+    <!-- Resueltas este mes -->
+    <div class="bg-green-50/60 border border-green-200/60 rounded-xl shadow-sm p-5">
+      <div class="flex items-center justify-between pb-2">
+        <p class="text-sm font-medium text-green-700">Resueltas (Mes)</p>
+        <div class="p-2 rounded-lg bg-green-100 text-green-600">
+          <i data-lucide="check-circle-2" class="w-[18px] h-[18px]"></i>
+        </div>
+      </div>
+      <h2 class="text-3xl font-display font-bold tracking-tight text-green-700">{{ resolved_month }}</h2>
+      <p class="text-xs text-green-400 mt-1">Casos gestionados este mes</p>
+    </div>
+
+  </div>
+
+  <!-- ── Charts ────────────────────────────────────────────────── -->
+  <div class="grid grid-cols-1 lg:grid-cols-3 gap-6">
+
+    <!-- Donut: distribución de riesgo -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+      <h3 class="font-display font-semibold text-slate-900 mb-1">Distribución de Riesgo</h3>
+      <p class="text-xs text-slate-400 mb-4">Población estudiantil por nivel IRA</p>
+      <div class="flex items-center justify-center" style="height:220px">
+        <canvas id="riskChart"></canvas>
+      </div>
+    </div>
+
+    <!-- Bar: alertas por capa -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6 lg:col-span-2">
+      <h3 class="font-display font-semibold text-slate-900 mb-1">Alertas por Capa de Riesgo</h3>
+      <p class="text-xs text-slate-400 mb-4">Volumen de alertas según capa detectora (Isolation Forest)</p>
+      <div style="height:220px">
+        <canvas id="layerChart"></canvas>
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── Alertas activas ───────────────────────────────────────── -->
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+      <div>
+        <h3 class="font-display font-semibold text-slate-900">Alertas Activas Prioritarias</h3>
+        <p class="text-xs text-slate-400 mt-0.5">Ordenadas por score de riesgo descendente</p>
+      </div>
+      <a href="/alerts/" class="text-sm text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1">
+        Ver todas <i data-lucide="arrow-right" class="w-4 h-4"></i>
+      </a>
+    </div>
+
+    {% if top_alerts %}
+    <div class="overflow-x-auto">
+      <table class="w-full text-sm">
+        <thead class="bg-slate-50 border-b border-slate-100">
+          <tr>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Estudiante</th>
+            <th class="px-4 py-3 text-left text-xs font-semibold text-slate-500 uppercase tracking-wider">Semestre</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Riesgo</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Score</th>
+            <th class="px-4 py-3 text-center text-xs font-semibold text-slate-500 uppercase tracking-wider">Estado</th>
+            <th class="px-4 py-3 text-right text-xs font-semibold text-slate-500 uppercase tracking-wider">Acción</th>
+          </tr>
+        </thead>
+        <tbody class="divide-y divide-slate-100">
+          {% for a in top_alerts %}
+          <tr class="hover:bg-slate-50 transition-colors">
+            <td class="px-4 py-3">
+              <span class="font-mono text-xs text-slate-500">{{ a.student.student_id }}</span>
+              <p class="text-xs text-slate-400">{{ a.student.career_code }}</p>
+            </td>
+            <td class="px-4 py-3 text-slate-600">{{ a.enrollment_semester }}</td>
+            <td class="px-4 py-3 text-center">
+              {% include 'partials/risk_badge.html' with level=a.risk_level %}
+            </td>
+            <td class="px-4 py-3 text-center font-mono text-xs font-semibold text-slate-600">
+              {% if a.risk_profile %}{{ a.risk_profile.total_risk_score|floatformat:2 }}{% else %}—{% endif %}
+            </td>
+            <td class="px-4 py-3 text-center">
+              {% if a.status == 'new' %}
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">Nueva</span>
+              {% else %}
+                <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-blue-100 text-blue-700 border border-blue-200">En Revisión</span>
+              {% endif %}
+            </td>
+            <td class="px-4 py-3 text-right">
+              <a href="/alerts/{{ a.pk }}/"
+                 class="inline-flex items-center gap-1 px-3 py-1.5 text-xs font-medium text-blue-600 hover:text-blue-700 hover:bg-blue-50 rounded-lg transition-colors">
+                Ver <i data-lucide="chevron-right" class="w-3.5 h-3.5"></i>
+              </a>
+            </td>
+          </tr>
+          {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    {% else %}
+    <div class="px-6 py-12 text-center text-slate-400">
+      <i data-lucide="check-circle" class="w-10 h-10 mx-auto mb-3 text-green-300"></i>
+      <p class="font-medium">No hay alertas activas</p>
+      <p class="text-sm mt-1">El sistema no detecta estudiantes en riesgo actualmente.</p>
+    </div>
+    {% endif %}
+  </div>
+
+  <!-- ── Importaciones recientes ───────────────────────────────── -->
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+    <div class="px-6 py-4 border-b border-slate-100 flex items-center justify-between">
+      <h3 class="font-display font-semibold text-slate-900">Importaciones Recientes</h3>
+      <a href="/imports/" class="text-sm text-blue-600 hover:text-blue-700 font-medium flex items-center gap-1">
+        Ver todas <i data-lucide="arrow-right" class="w-4 h-4"></i>
+      </a>
+    </div>
+    {% if recent_batches %}
+    <div class="divide-y divide-slate-100">
+      {% for b in recent_batches %}
+      <div class="px-6 py-3 flex items-center justify-between hover:bg-slate-50 transition-colors">
+        <div class="flex items-center gap-3 min-w-0">
+          <i data-lucide="file-spreadsheet" class="w-4 h-4 text-slate-400 flex-shrink-0"></i>
+          <div class="min-w-0">
+            <p class="text-sm font-medium text-slate-700 truncate">{{ b.source_filename }}</p>
+            <p class="text-xs text-slate-400">{{ b.created_at|date:"d M Y H:i" }} · {{ b.total_rows }} filas</p>
+          </div>
+        </div>
+        <div class="flex items-center gap-3 flex-shrink-0 ml-4">
+          {% if b.status == 'processed' %}
+            <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-green-100 text-green-700 border border-green-200">Procesado</span>
+          {% elif b.status == 'failed' %}
+            <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-red-100 text-red-700 border border-red-200">Fallido</span>
+          {% else %}
+            <span class="px-2 py-0.5 rounded-full text-xs font-semibold bg-slate-100 text-slate-600 border border-slate-200">{{ b.status }}</span>
+          {% endif %}
+          <a href="/imports/{{ b.pk }}/" class="text-xs text-blue-600 hover:text-blue-700">Ver</a>
+        </div>
+      </div>
+      {% endfor %}
+    </div>
+    {% else %}
+    <div class="px-6 py-8 text-center text-slate-400 text-sm">
+      No hay importaciones aún. <a href="/imports/" class="text-blue-600 hover:underline">Subir archivo</a>
+    </div>
+    {% endif %}
+  </div>
+
+</div>
+{% endblock %}
+
+{% block extra_js %}
+<script>
+const riskData = {{ risk_counts_json|safe }};
+const layerData = {{ layer_counts_json|safe }};
+
+// Donut — distribución de riesgo
+new Chart(document.getElementById('riskChart'), {
+  type: 'doughnut',
+  data: {
+    labels: ['Bajo', 'Medio', 'Alto', 'Crítico'],
+    datasets: [{
+      data: [riskData.low, riskData.medium, riskData.high, riskData.critical],
+      backgroundColor: ['#22c55e', '#f59e0b', '#f97316', '#ef4444'],
+      borderWidth: 2,
+      borderColor: '#fff',
+    }]
+  },
+  options: {
+    cutout: '65%',
+    plugins: {
+      legend: { position: 'bottom', labels: { font: { family: 'Inter', size: 12 }, padding: 12 } }
+    },
+    maintainAspectRatio: false,
+  }
+});
+
+// Bar — alertas por capa
+new Chart(document.getElementById('layerChart'), {
+  type: 'bar',
+  data: {
+    labels: layerData.map(d => d.layer),
+    datasets: [{
+      label: 'Alertas',
+      data: layerData.map(d => d.n),
+      backgroundColor: '#3b82f6',
+      borderRadius: 6,
+      borderSkipped: false,
+    }]
+  },
+  options: {
+    indexAxis: 'y',
+    responsive: true,
+    maintainAspectRatio: false,
+    plugins: { legend: { display: false } },
+    scales: {
+      x: { grid: { color: '#f1f5f9' }, ticks: { font: { family: 'Inter' } } },
+      y: { grid: { display: false }, ticks: { font: { family: 'Inter', weight: '500' } } }
+    }
+  }
+});
+</script>
+{% endblock %}

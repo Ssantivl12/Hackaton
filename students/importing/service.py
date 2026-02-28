@@ -18,7 +18,8 @@ from ml.scoring.pipeline import score_student
 from students.models import ImportBatch, ImportRowError, ImportRowResult, Student
 
 from .schema import TEACHER_TEMPLATE_VERSION
-from .validator import ValidationResult, validate_teacher_file
+from .uci_adapter import is_uci_format, uci_extract_rich_fields, uci_to_teacher_template
+from .validator import ValidationResult, load_tabular_file, validate_teacher_dataframe, validate_teacher_file
 
 
 class TeacherExcelImportService:
@@ -36,7 +37,16 @@ class TeacherExcelImportService:
         )
 
         try:
-            validation = validate_teacher_file(file_path=source_path, sheet_name=sheet_name)
+            raw_df = load_tabular_file(file_path=source_path, sheet_name=sheet_name)
+            uci_rich_records: list[dict] | None = None
+            if is_uci_format(raw_df):
+                uci_raw = raw_df.copy()
+                uci_raw.columns = uci_raw.columns.str.strip()
+                # Generar IDs en el mismo orden que uci_to_teacher_template
+                uci_student_ids = [f"UCI-{i + 1:05d}" for i in range(len(uci_raw))]
+                uci_rich_records = uci_extract_rich_fields(uci_raw, uci_student_ids)
+                raw_df = uci_to_teacher_template(raw_df)
+            validation = validate_teacher_dataframe(raw_df)
         except Exception as exc:
             batch.status = 'failed'
             batch.file_errors = [f"Validation could not run: {exc}"]
@@ -69,6 +79,16 @@ class TeacherExcelImportService:
             batch=batch,
             normalized_df=validation.normalized_df,
         )
+
+        # Persistir datos ricos de UCI (financiero, matrícula, personales)
+        if uci_rich_records:
+            self._persist_uci_rich_records(
+                rich_records=uci_rich_records,
+                student_cache=student_cache,
+                enrollment_semester=validation.normalized_df['enrollment_semester'].iloc[0]
+                if len(validation.normalized_df) > 0 else None,
+            )
+
         scoring_summary = self._run_scoring(
             batch=batch,
             processed_keys=processed_keys,
@@ -152,16 +172,23 @@ class TeacherExcelImportService:
                     student, student_created = self._upsert_student(row_data)
                     academic_created = self._upsert_academic_record(student, row_data)
                     attendance_created = self._upsert_attendance_record(student, row_data)
+                    financial_created = self._upsert_financial_record(student, row_data)
+                    enrollment_created = self._upsert_enrollment_record(student, row_data)
 
                     processed_rows += 1
                     processed_keys.add((student.student_id, semester))
                     student_cache[student.student_id] = student
 
-                    action = (
-                        f"student={'created' if student_created else 'updated'}, "
-                        f"academic={'created' if academic_created else 'updated'}, "
-                        f"attendance={'created' if attendance_created else 'updated'}"
-                    )
+                    parts = [
+                        f"student={'created' if student_created else 'updated'}",
+                        f"academic={'created' if academic_created else 'updated'}",
+                        f"attendance={'created' if attendance_created else 'updated'}",
+                    ]
+                    if financial_created is not False:
+                        parts.append(f"financial={'created' if financial_created else 'updated'}")
+                    if enrollment_created is not False:
+                        parts.append(f"enrollment={'created' if enrollment_created else 'updated'}")
+                    action = ", ".join(parts)
                     ImportRowResult.objects.create(
                         batch=batch,
                         row_number=row_number,
@@ -249,6 +276,66 @@ class TeacherExcelImportService:
             'scoring_errors': scoring_errors,
         }
 
+    def _persist_uci_rich_records(
+        self,
+        rich_records: list[dict],
+        student_cache: dict[str, Any],
+        enrollment_semester: str | None,
+    ) -> None:
+        """
+        Persiste FinancialRecord, EnrollmentRecord y campos extra de Student
+        extraídos del dataset UCI. Solo actúa sobre estudiantes que se
+        importaron exitosamente (presentes en student_cache).
+        """
+        from datetime import date
+
+        from enrollment.models import EnrollmentRecord
+        from financial.models import FinancialRecord
+
+        semester = enrollment_semester or "2024-I"
+
+        for rec in rich_records:
+            sid = rec["student_id"]
+            student = student_cache.get(sid)
+            if student is None:
+                continue
+
+            # --- Actualizar campos extra del estudiante ---
+            extra = rec.get("student_extra", {})
+            changed = False
+            for field, value in extra.items():
+                if value is not None and getattr(student, field, None) != value:
+                    setattr(student, field, value)
+                    changed = True
+            if changed:
+                try:
+                    student.save(update_fields=list(extra.keys()))
+                except Exception:
+                    pass
+
+            # --- FinancialRecord ---
+            fin_data = rec.get("financial", {})
+            try:
+                FinancialRecord.objects.update_or_create(
+                    student=student,
+                    enrollment_semester=semester,
+                    defaults=fin_data,
+                )
+            except Exception:
+                pass
+
+            # --- EnrollmentRecord ---
+            enr_data = rec.get("enrollment", {})
+            enr_data["enrollment_date"] = date.today()
+            try:
+                EnrollmentRecord.objects.update_or_create(
+                    student=student,
+                    enrollment_semester=semester,
+                    defaults=enr_data,
+                )
+            except Exception:
+                pass
+
     def _upsert_student(self, row_data: dict[str, Any]) -> tuple[Student, bool]:
         student_id = str(row_data['student_id']).strip()
         semester = str(row_data['enrollment_semester']).strip()
@@ -257,7 +344,29 @@ class TeacherExcelImportService:
             'career_code': str(row_data['career_code']).strip(),
             'entry_year': entry_year,
         }
-        return Student.objects.update_or_create(student_id=student_id, defaults=defaults)
+        student, created = Student.objects.update_or_create(student_id=student_id, defaults=defaults)
+
+        # Actualizar campos personales opcionales si vienen en el template
+        personal_update: dict[str, Any] = {}
+        age = self._optional_int(row_data.get('age'))
+        if age is not None:
+            personal_update['age'] = age
+        civil_status = self._optional_string(row_data.get('civil_status'))
+        if civil_status is not None:
+            personal_update['civil_status'] = civil_status
+        has_dependents = self._none_if_missing(row_data.get('has_dependents'))
+        if has_dependents is not None:
+            personal_update['has_dependents'] = bool(has_dependents)
+        admission_score = self._optional_float(row_data.get('admission_exam_score'))
+        if admission_score is not None:
+            personal_update['admission_exam_score'] = admission_score
+
+        if personal_update:
+            for field, value in personal_update.items():
+                setattr(student, field, value)
+            student.save(update_fields=list(personal_update.keys()))
+
+        return student, created
 
     def _upsert_academic_record(self, student: Student, row_data: dict[str, Any]) -> bool:
         semester = str(row_data['enrollment_semester']).strip()
@@ -319,6 +428,90 @@ class TeacherExcelImportService:
             'days_since_last_attendance': int(row_data['days_since_last_attendance']),
         }
         _, created = AttendanceRecord.objects.update_or_create(
+            student=student,
+            enrollment_semester=semester,
+            defaults=defaults,
+        )
+        return created
+
+    def _upsert_financial_record(self, student: Student, row_data: dict[str, Any]) -> bool:
+        """
+        Crea o actualiza FinancialRecord desde las columnas financieras opcionales del template.
+        Solo actúa si al menos un campo financiero está presente. Retorna True si creó/actualizó.
+        """
+        from financial.models import FinancialRecord
+
+        FINANCIAL_FIELDS_DEFAULTS = [
+            ('tuition_payment_status', None),
+            ('months_overdue', None),
+            ('has_scholarship', None),
+            ('scholarship_percentage', None),
+            ('scholarship_at_risk', None),
+            ('family_income_bracket', None),
+            ('works_while_studying', None),
+            ('work_hours_per_week', None),
+        ]
+
+        defaults: dict[str, Any] = {}
+        for field, _ in FINANCIAL_FIELDS_DEFAULTS:
+            raw = self._none_if_missing(row_data.get(field))
+            if raw is None:
+                continue
+            if field in ('tuition_payment_status', 'family_income_bracket'):
+                defaults[field] = str(raw)
+            elif field in ('has_scholarship', 'scholarship_at_risk', 'works_while_studying'):
+                defaults[field] = bool(raw)
+            elif field == 'scholarship_percentage':
+                defaults[field] = float(raw)
+            elif field in ('months_overdue', 'work_hours_per_week'):
+                defaults[field] = int(raw)
+
+        if not defaults:
+            return False
+
+        semester = str(row_data['enrollment_semester']).strip()
+        _, created = FinancialRecord.objects.update_or_create(
+            student=student,
+            enrollment_semester=semester,
+            defaults=defaults,
+        )
+        return created
+
+    def _upsert_enrollment_record(self, student: Student, row_data: dict[str, Any]) -> bool:
+        """
+        Crea o actualiza EnrollmentRecord desde las columnas de matrícula opcionales del template.
+        Solo actúa si al menos un campo de matrícula está presente. Retorna True si creó/actualizó.
+        """
+        from datetime import date
+
+        from enrollment.models import EnrollmentRecord
+
+        ENROLLMENT_FIELDS = [
+            ('days_to_enrollment', None),
+            ('enrollment_changes_count', None),
+            ('career_change_history', None),
+            ('previous_dropout_attempt', None),
+            ('enrollment_modality', None),
+        ]
+
+        defaults: dict[str, Any] = {}
+        for field, _ in ENROLLMENT_FIELDS:
+            raw = self._none_if_missing(row_data.get(field))
+            if raw is None:
+                continue
+            if field == 'enrollment_modality':
+                defaults[field] = str(raw)
+            elif field == 'previous_dropout_attempt':
+                defaults[field] = bool(raw)
+            else:
+                defaults[field] = int(raw)
+
+        if not defaults:
+            return False
+
+        defaults['enrollment_date'] = date.today()
+        semester = str(row_data['enrollment_semester']).strip()
+        _, created = EnrollmentRecord.objects.update_or_create(
             student=student,
             enrollment_semester=semester,
             defaults=defaults,

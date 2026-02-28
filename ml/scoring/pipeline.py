@@ -159,8 +159,27 @@ def _generate_alert_if_needed(student, risk_profile, enrollment_semester, trigge
     """
     from alerts.decisions import build_suggested_action
     from alerts.models import Alert
+    from django.utils import timezone
 
     if risk_profile.risk_level == 'low':
+        # Si el riesgo bajó a low, auto-resolver cualquier alerta activa previa
+        active_alert = Alert.objects.filter(
+            student=student,
+            enrollment_semester=enrollment_semester,
+            status__in=('new', 'in_review'),
+        ).first()
+        if active_alert:
+            active_alert.risk_level  = 'low'
+            active_alert.risk_profile = risk_profile
+            active_alert.status      = 'resolved'
+            active_alert.reviewed_at = timezone.now()
+            active_alert.notes       = (
+                (active_alert.notes + '\n' if active_alert.notes else '') +
+                'Auto-resuelta: riesgo recalculado como bajo.'
+            )
+            active_alert.save(update_fields=[
+                'risk_level', 'risk_profile', 'status', 'reviewed_at', 'notes',
+            ])
         return None
 
     trigger_context = trigger_context or {}

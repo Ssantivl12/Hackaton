@@ -1,0 +1,191 @@
+{% extends 'base.html' %}
+
+{% block title %}Alertas{% endblock %}
+{% block page_title %}Gestión de Alertas{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Encabezado -->
+  <div class="flex flex-col sm:flex-row sm:items-center justify-between gap-4">
+    <div>
+      <h1 class="text-3xl font-display font-bold tracking-tight text-slate-900">Gestión de Alertas</h1>
+      <p class="text-slate-500 text-sm mt-0.5">Monitoreo de umbrales críticos e intervenciones pendientes.</p>
+    </div>
+  </div>
+
+  <!-- ── KPI de estados ────────────────────────────────────────── -->
+  <div class="grid grid-cols-1 sm:grid-cols-3 gap-4">
+    <div class="p-4 rounded-xl border border-red-200 bg-red-50 flex items-center justify-between">
+      <div>
+        <p class="text-sm font-medium text-red-700">Nuevas Alertas</p>
+        <p class="text-2xl font-bold font-display text-red-700 mt-0.5">{{ counts.new }}</p>
+      </div>
+      <i data-lucide="alert-circle" class="w-8 h-8 text-red-300"></i>
+    </div>
+    <div class="p-4 rounded-xl border border-orange-200 bg-orange-50 flex items-center justify-between">
+      <div>
+        <p class="text-sm font-medium text-orange-700">En Revisión</p>
+        <p class="text-2xl font-bold font-display text-orange-700 mt-0.5">{{ counts.in_review }}</p>
+      </div>
+      <i data-lucide="clock" class="w-8 h-8 text-orange-300"></i>
+    </div>
+    <div class="p-4 rounded-xl border border-green-200 bg-green-50 flex items-center justify-between">
+      <div>
+        <p class="text-sm font-medium text-green-700">Resueltas (Mes)</p>
+        <p class="text-2xl font-bold font-display text-green-700 mt-0.5">{{ counts.resolved_month }}</p>
+      </div>
+      <i data-lucide="check-circle" class="w-8 h-8 text-green-300"></i>
+    </div>
+  </div>
+
+  <!-- ── Filtros ───────────────────────────────────────────────── -->
+  <form method="get" class="bg-white rounded-xl border border-slate-200 shadow-sm p-4">
+    <div class="flex flex-wrap gap-3 items-end">
+
+      <!-- Semestre -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Semestre</label>
+        <select name="semester"
+                class="text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="">Todos</option>
+          {% for s in semesters %}
+            <option value="{{ s }}" {% if filters.semester == s %}selected{% endif %}>{{ s }}</option>
+          {% endfor %}
+        </select>
+      </div>
+
+      <!-- Nivel -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Nivel de Riesgo</label>
+        <select name="level"
+                class="text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="">Todos</option>
+          <option value="critical" {% if filters.level == 'critical' %}selected{% endif %}>Crítico</option>
+          <option value="high"     {% if filters.level == 'high'     %}selected{% endif %}>Alto</option>
+          <option value="medium"   {% if filters.level == 'medium'   %}selected{% endif %}>Medio</option>
+          <option value="low"      {% if filters.level == 'low'      %}selected{% endif %}>Bajo</option>
+        </select>
+      </div>
+
+      <!-- Estado -->
+      <div>
+        <label class="block text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Estado</label>
+        <select name="status"
+                class="text-sm border border-slate-300 rounded-lg px-3 py-2 bg-white focus:outline-none focus:ring-2 focus:ring-blue-500">
+          <option value="">Todos</option>
+          <option value="new"       {% if filters.status == 'new'       %}selected{% endif %}>Nueva</option>
+          <option value="in_review" {% if filters.status == 'in_review' %}selected{% endif %}>En Revisión</option>
+          <option value="resolved"  {% if filters.status == 'resolved'  %}selected{% endif %}>Resuelta</option>
+          <option value="dismissed" {% if filters.status == 'dismissed' %}selected{% endif %}>Descartada</option>
+        </select>
+      </div>
+
+      <button type="submit"
+              class="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
+        <i data-lucide="filter" class="w-4 h-4"></i> Filtrar
+      </button>
+
+      {% if filters.semester or filters.level or filters.status %}
+      <a href="/alerts/" class="inline-flex items-center gap-1 px-3 py-2 text-sm text-slate-500 hover:text-slate-700 hover:bg-slate-100 rounded-lg transition-colors">
+        <i data-lucide="x" class="w-4 h-4"></i> Limpiar
+      </a>
+      {% endif %}
+    </div>
+  </form>
+
+  <!-- ── Lista de alertas ──────────────────────────────────────── -->
+  {% if alerts %}
+  <div class="space-y-3">
+    {% for a in alerts %}
+    <div class="border-l-4 {% if a.risk_level == 'critical' %}border-l-red-500{% elif a.risk_level == 'high' %}border-l-orange-500{% elif a.risk_level == 'medium' %}border-l-yellow-400{% else %}border-l-green-400{% endif %}
+                rounded-r-xl bg-white shadow-sm hover:shadow-md transition-shadow">
+      <div class="p-5 flex flex-col md:flex-row gap-4 md:items-center">
+
+        <!-- Info principal -->
+        <div class="flex-1 space-y-2.5 min-w-0">
+
+          <!-- Fila top: badges + ID + tiempo -->
+          <div class="flex flex-wrap items-center gap-2">
+            {% if a.status == 'new' %}
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 uppercase tracking-wider">Nueva</span>
+            {% elif a.status == 'in_review' %}
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700 border border-blue-200 uppercase tracking-wider">En Revisión</span>
+            {% elif a.status == 'resolved' %}
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">Resuelta</span>
+            {% else %}
+              <span class="px-2 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-500 border border-slate-200 uppercase tracking-wider">Descartada</span>
+            {% endif %}
+            {% include 'partials/risk_badge.html' with level=a.risk_level %}
+            <span class="text-xs font-mono text-slate-400">#{{ a.pk }}</span>
+            <span class="text-xs text-slate-400 flex items-center gap-1">
+              <i data-lucide="clock" class="w-3 h-3"></i>
+              {{ a.created_at|date:"d M Y H:i" }}
+            </span>
+          </div>
+
+          <!-- Estudiante y semestre -->
+          <div>
+            <div class="flex items-center gap-2">
+              <span class="font-mono text-base font-bold text-slate-900">{{ a.student.student_id }}</span>
+              <span class="text-xs text-slate-400">{{ a.student.career_code }}</span>
+              <span class="text-xs text-slate-400">· {{ a.enrollment_semester }}</span>
+            </div>
+          </div>
+
+          <!-- Trigger context chips -->
+          {% if a.trigger_context %}
+          <div class="flex flex-wrap gap-1">
+            {% for layer, ttype in a.trigger_context.items %}
+              <span class="px-2 py-0.5 text-xs bg-blue-50 text-blue-700 border border-blue-200 rounded font-medium">
+                {{ layer }}: {{ ttype }}
+              </span>
+            {% endfor %}
+          </div>
+          {% endif %}
+
+          <!-- Acción sugerida (primeras 100 chars) -->
+          {% if a.suggested_action %}
+          <p class="text-xs text-slate-500 bg-slate-50 border border-slate-200 rounded-lg p-2.5 leading-relaxed">
+            {{ a.suggested_action|truncatechars:120 }}
+          </p>
+          {% endif %}
+
+        </div>
+
+        <!-- Acciones -->
+        <div class="flex md:flex-col gap-2 md:w-40 shrink-0">
+          <a href="/alerts/{{ a.pk }}/"
+             class="flex-1 md:flex-none text-center px-4 py-2 text-sm font-semibold text-blue-600 border border-blue-300 rounded-lg hover:bg-blue-50 transition-colors flex items-center justify-center gap-1.5">
+            <i data-lucide="eye" class="w-4 h-4"></i> Ver Detalle
+          </a>
+          {% if a.status == 'new' %}
+          <form method="post" action="/alerts/{{ a.pk }}/action/" class="flex-1 md:flex-none">
+            {% csrf_token %}
+            <input type="hidden" name="action" value="mark_in_review">
+            <button type="submit"
+                    class="w-full px-4 py-2 text-sm font-semibold text-white bg-blue-600 rounded-lg hover:bg-blue-700 transition-colors flex items-center justify-center gap-1.5">
+              <i data-lucide="arrow-up-right" class="w-4 h-4"></i> Tomar Caso
+            </button>
+          </form>
+          {% endif %}
+          <a href="/students/{{ a.student.student_id }}/"
+             class="flex-1 md:flex-none text-center px-4 py-2 text-sm font-medium text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors flex items-center justify-center gap-1.5">
+            <i data-lucide="user" class="w-4 h-4"></i> Perfil
+          </a>
+        </div>
+
+      </div>
+    </div>
+    {% endfor %}
+  </div>
+  {% else %}
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm px-6 py-16 text-center text-slate-400">
+    <i data-lucide="check-circle" class="w-12 h-12 mx-auto mb-3 text-green-300"></i>
+    <p class="font-display font-semibold text-slate-600">Sin alertas</p>
+    <p class="text-sm mt-1">No hay alertas con los filtros seleccionados.</p>
+  </div>
+  {% endif %}
+
+</div>
+{% endblock %}

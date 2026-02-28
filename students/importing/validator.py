@@ -66,7 +66,11 @@ def load_tabular_file(file_path: str | Path, sheet_name: str | int = 0) -> pd.Da
 
     suffix = path.suffix.lower()
     if suffix == ".csv":
-        return pd.read_csv(path, dtype=object)
+        # Autodetectar separador: intentar con ';' (UCI), fallback a autodetección
+        df = pd.read_csv(path, sep=";", dtype=object)
+        if len(df.columns) == 1:
+            df = pd.read_csv(path, sep=None, engine="python", dtype=object)
+        return df
 
     if suffix in {".xlsx", ".xls", ".xlsm"}:
         return pd.read_excel(path, sheet_name=sheet_name, dtype=object)

@@ -15,14 +15,19 @@ from ml.training.trainer import RISK_SCORE_MAP, load_layer_artifacts
 
 # Umbrales para trigger_type
 STRUCTURAL_THRESHOLD = 0.70   # cluster_risk_score mínimo para Pista A
-BEHAVIORAL_THRESHOLD  = 0.50  # anomaly_score mínimo para Pista B
+BEHAVIORAL_THRESHOLD  = 0.65  # anomaly_score mínimo para Pista B (subido de 0.50 → menos falsos positivos)
 
-# Umbrales de risk_level global
+# Umbrales de risk_level global (recalibrados: distribución más realista)
 RISK_THRESHOLDS = {
-    'critical': 0.75,
-    'high':     0.55,
-    'medium':   0.30,
+    'critical': 0.82,  # era 0.75 — requiere señal fuerte en ambas pistas
+    'high':     0.62,  # era 0.55 — requiere cluster alto Y anomalía moderada
+    'medium':   0.38,  # era 0.30 — evita que casi todos sean medium+
 }
+
+# Pesos de combinación Pista A (estructural) vs Pista B (conductual)
+# El cluster KMeans tiene mayor credibilidad que el IF fuera de distribución de entrenamiento
+STRUCTURAL_WEIGHT = 0.65
+BEHAVIORAL_WEIGHT  = 0.35
 
 
 # ---------------------------------------------------------------------------
@@ -82,12 +87,17 @@ def score_single_layer(features_df, layer_model) -> dict:
     anomaly_score = 1.0 - ((raw_if_score - if_min) / (if_max - if_min + 1e-8))
     anomaly_score = float(np.clip(anomaly_score, 0.0, 1.0))
 
-    # Combinación de pistas
-    final_layer_score = max(cluster_risk_score, anomaly_score)
+    # Combinación de pistas: promedio ponderado (antes era max, que inflaba scores)
+    # Structural tiene más peso porque el cluster se entrenó con datos reales de dropout
+    final_layer_score = (
+        STRUCTURAL_WEIGHT * cluster_risk_score
+        + BEHAVIORAL_WEIGHT * anomaly_score
+    )
+    # Bonus solo cuando ambas señales son fuertes — el bonus es proporcional, no fijo
     both_active = (cluster_risk_score >= STRUCTURAL_THRESHOLD
                    and anomaly_score >= BEHAVIORAL_THRESHOLD)
     if both_active:
-        final_layer_score = min(1.0, final_layer_score + 0.10)
+        final_layer_score = min(1.0, final_layer_score + 0.05)  # era +0.10
 
     # Tipo de trigger
     structural = cluster_risk_score >= STRUCTURAL_THRESHOLD
@@ -156,9 +166,10 @@ def aggregate_risk_scores(layer_results: dict) -> dict:
     else:
         risk_level = 'low'
 
-    # Override: si 'both' se activa en una capa de peso >= 0.25 → mínimo HIGH
+    # Override: si 'both' se activa en una capa de peso >= 0.35 → mínimo HIGH
+    # (umbral de peso subido de 0.25 a 0.35 para reducir escalaciones agresivas)
     for name, data in triggered.items():
-        if data['trigger_type'] == 'both' and data['weight'] >= 0.25:
+        if data['trigger_type'] == 'both' and data['weight'] >= 0.35:
             if risk_level == 'medium':
                 risk_level = 'high'
             break

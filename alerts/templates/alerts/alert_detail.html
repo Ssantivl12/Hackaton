@@ -1,0 +1,335 @@
+{% extends 'base.html' %}
+
+{% block title %}Alerta #{{ alert.pk }}{% endblock %}
+{% block page_title %}Detalle de Alerta{% endblock %}
+
+{% block content %}
+<div class="space-y-6">
+
+  <!-- Breadcrumb -->
+  <div class="flex items-center gap-2 text-sm text-slate-500">
+    <a href="/alerts/" class="hover:text-blue-600 transition-colors">Alertas</a>
+    <i data-lucide="chevron-right" class="w-4 h-4"></i>
+    <span class="text-slate-900 font-medium">Alerta #{{ alert.pk }}</span>
+  </div>
+
+  <!-- ── Header de alerta ─────────────────────────────────────── -->
+  <div class="border-l-4 {% if alert.risk_level == 'critical' %}border-l-red-500 bg-red-50/30{% elif alert.risk_level == 'high' %}border-l-orange-500 bg-orange-50/30{% elif alert.risk_level == 'medium' %}border-l-yellow-400 bg-yellow-50/30{% else %}border-l-green-400{% endif %}
+              rounded-r-xl bg-white shadow-sm p-6">
+    <div class="flex flex-col md:flex-row md:items-start justify-between gap-4">
+      <div class="space-y-2">
+        <div class="flex flex-wrap items-center gap-2">
+          {% include 'partials/risk_badge.html' with level=alert.risk_level %}
+          {% if alert.status == 'new' %}
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-700 border border-slate-200 uppercase tracking-wider">Nueva</span>
+          {% elif alert.status == 'in_review' %}
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-blue-100 text-blue-700 border border-blue-200 uppercase tracking-wider">En Revisión</span>
+          {% elif alert.status == 'resolved' %}
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-green-100 text-green-700 border border-green-200 uppercase tracking-wider">Resuelta</span>
+          {% else %}
+            <span class="px-2.5 py-0.5 rounded-full text-xs font-bold bg-slate-100 text-slate-500 border border-slate-200 uppercase tracking-wider">Descartada</span>
+          {% endif %}
+        </div>
+        <div>
+          <h1 class="text-2xl font-display font-bold text-slate-900">
+            {{ alert.student.student_id }}
+            <span class="text-slate-400 font-sans font-normal text-base ml-2">{{ alert.student.career_code }}</span>
+          </h1>
+          <p class="text-sm text-slate-500 mt-0.5 flex items-center gap-2">
+            <i data-lucide="calendar" class="w-4 h-4"></i>
+            Semestre {{ alert.enrollment_semester }}
+            <span class="text-slate-300">·</span>
+            Creada {{ alert.created_at|date:"d M Y H:i" }}
+          </p>
+        </div>
+        {% if alert.trigger_context %}
+        <div class="flex flex-wrap gap-1.5">
+          {% for layer, ttype in alert.trigger_context.items %}
+            <span class="px-2.5 py-1 text-xs bg-blue-50 text-blue-700 border border-blue-200 rounded-lg font-medium">
+              {{ layer }}: {{ ttype }}
+            </span>
+          {% endfor %}
+        </div>
+        {% endif %}
+      </div>
+
+      <!-- Score grande -->
+      <div class="text-center px-6 py-4 bg-white rounded-xl border border-slate-200 shadow-sm flex-shrink-0">
+        <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Score IRA</p>
+        {% if alert.risk_profile %}
+          <p class="text-4xl font-display font-bold
+                    {% if alert.risk_level == 'critical' %}text-red-600
+                    {% elif alert.risk_level == 'high' %}text-orange-600
+                    {% elif alert.risk_level == 'medium' %}text-yellow-600
+                    {% else %}text-green-600{% endif %}">
+            {{ alert.risk_profile.total_risk_score|floatformat:2 }}
+          </p>
+          <p class="text-xs text-slate-400 mt-1">(0 = bajo · 1 = crítico)</p>
+        {% else %}
+          <p class="text-3xl font-display font-bold text-slate-300">—</p>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  <!-- ── Grid: Decisión + Scores por capa ─────────────────────── -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+    <!-- Panel izquierdo: Scores por capa -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+      <div class="px-6 py-4 border-b border-slate-100">
+        <h2 class="font-display font-semibold text-slate-900">Scores por Capa</h2>
+        <p class="text-xs text-slate-400 mt-0.5">Pista A = Cluster · Pista B = Isolation Forest</p>
+      </div>
+      <div class="p-4 space-y-3">
+        {% for ls in layer_scores %}
+        <div class="p-3 rounded-lg border border-slate-100 bg-slate-50">
+          <div class="flex items-center justify-between mb-2">
+            <span class="text-sm font-semibold text-slate-700">{{ ls.layer.display_name }}</span>
+            <div class="flex items-center gap-2">
+              {% if ls.trigger_type == 'both' %}
+                <span class="px-2 py-0.5 text-xs bg-red-100 text-red-700 rounded font-semibold">Ambas</span>
+              {% elif ls.trigger_type == 'structural' %}
+                <span class="px-2 py-0.5 text-xs bg-blue-100 text-blue-700 rounded font-semibold">Estructural</span>
+              {% elif ls.trigger_type == 'behavioral' %}
+                <span class="px-2 py-0.5 text-xs bg-orange-100 text-orange-700 rounded font-semibold">Conductual</span>
+              {% else %}
+                <span class="px-2 py-0.5 text-xs bg-green-100 text-green-700 rounded">Sin riesgo</span>
+              {% endif %}
+              <span class="font-mono text-sm font-bold text-slate-800">{{ ls.final_layer_score|floatformat:2 }}</span>
+            </div>
+          </div>
+          <!-- Barra Pista A (azul) -->
+          <div class="flex items-center gap-2 mb-1">
+            <span class="text-[10px] text-slate-400 w-12 flex-shrink-0">Pista A</span>
+            <div class="flex-1 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+              <div class="h-full bg-blue-500 rounded-full"
+                   style="width: {% widthratio ls.cluster_risk_score 1 100 %}%"></div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-500 w-8 text-right">{{ ls.cluster_risk_score|floatformat:2 }}</span>
+          </div>
+          <!-- Barra Pista B (naranja) -->
+          <div class="flex items-center gap-2">
+            <span class="text-[10px] text-slate-400 w-12 flex-shrink-0">Pista B</span>
+            <div class="flex-1 bg-slate-200 rounded-full h-1.5 overflow-hidden">
+              <div class="h-full bg-orange-500 rounded-full"
+                   style="width: {% widthratio ls.anomaly_score 1 100 %}%"></div>
+            </div>
+            <span class="text-[10px] font-mono text-slate-500 w-8 text-right">{{ ls.anomaly_score|floatformat:2 }}</span>
+          </div>
+        </div>
+        {% empty %}
+        <p class="text-sm text-slate-400 text-center py-4">Sin scores de capa disponibles.</p>
+        {% endfor %}
+      </div>
+    </div>
+
+    <!-- Panel derecho: Decisión del motor -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+      <div class="px-6 py-4 border-b border-slate-100">
+        <h2 class="font-display font-semibold text-slate-900">Decisión del Motor IRA</h2>
+      </div>
+      <div class="p-6 space-y-4">
+        {% if decision %}
+          <div class="flex items-center gap-2">
+            <span class="text-xs font-semibold text-slate-500 uppercase tracking-wider">Urgencia:</span>
+            <span class="font-semibold text-slate-800">{{ decision.urgency_label }}</span>
+            <span class="text-xs text-slate-400">· SLA {{ decision.sla_days }} día(s)</span>
+          </div>
+          {% if decision.responsible_roles %}
+          <div>
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1.5">Responsables</p>
+            <div class="flex flex-wrap gap-1.5">
+              {% for role in decision.responsible_roles %}
+                <span class="px-2.5 py-1 text-xs bg-slate-100 text-slate-700 border border-slate-200 rounded-lg">{{ role }}</span>
+              {% endfor %}
+            </div>
+          </div>
+          {% endif %}
+          {% if decision.initial_action %}
+          <div class="bg-blue-50 border border-blue-200 rounded-lg p-4">
+            <p class="text-xs font-semibold text-blue-700 uppercase tracking-wider mb-1.5">Acción Inicial</p>
+            <p class="text-sm text-blue-800 leading-relaxed">{{ decision.initial_action }}</p>
+          </div>
+          {% endif %}
+          {% if decision.extra_action %}
+          <div class="bg-slate-50 border border-slate-200 rounded-lg p-3">
+            <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-1">Acción Adicional</p>
+            <p class="text-sm text-slate-700">{{ decision.extra_action }}</p>
+          </div>
+          {% endif %}
+        {% else %}
+          <p class="text-sm text-slate-400">Decisión no disponible.</p>
+        {% endif %}
+
+        <!-- Acción sugerida generada -->
+        {% if alert.suggested_action %}
+        <div class="border-t border-slate-100 pt-4">
+          <p class="text-xs font-semibold text-slate-500 uppercase tracking-wider mb-2">Guía de Primera Intervención</p>
+          <p class="text-sm text-slate-700 leading-relaxed bg-slate-50 border border-slate-200 rounded-lg p-3">
+            {{ alert.suggested_action }}
+          </p>
+        </div>
+        {% endif %}
+      </div>
+    </div>
+
+  </div>
+
+  <!-- ── Datos académicos y asistencia ─────────────────────────── -->
+  {% if acad or att %}
+  <div class="grid grid-cols-1 md:grid-cols-2 gap-6">
+
+    {% if acad %}
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <h3 class="font-display font-semibold text-slate-900 mb-3 flex items-center gap-2">
+        <i data-lucide="book-open" class="w-4 h-4 text-blue-500"></i>
+        Registro Académico
+      </h3>
+      <dl class="space-y-2 text-sm">
+        <div class="flex justify-between"><dt class="text-slate-500">Promedio</dt><dd class="font-semibold text-slate-800">{{ acad.current_avg_grade|floatformat:1|default:"—" }}</dd></div>
+        <div class="flex justify-between"><dt class="text-slate-500">Reprobadas</dt><dd class="font-semibold {% if acad.failed_courses_current > 0 %}text-red-700{% else %}text-slate-800{% endif %}">{{ acad.failed_courses_current }}</dd></div>
+        <div class="flex justify-between"><dt class="text-slate-500">Créditos</dt><dd class="font-semibold text-slate-800">{{ acad.credits_passed }}/{{ acad.credits_enrolled }}</dd></div>
+        <div class="flex justify-between"><dt class="text-slate-500">Tendencia</dt><dd class="font-semibold text-slate-800">{{ acad.get_academic_performance_trend_display|default:"—" }}</dd></div>
+      </dl>
+    </div>
+    {% endif %}
+
+    {% if att %}
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-5">
+      <h3 class="font-display font-semibold text-slate-900 mb-3 flex items-center gap-2">
+        <i data-lucide="calendar-check" class="w-4 h-4 text-green-500"></i>
+        Registro de Asistencia
+      </h3>
+      <dl class="space-y-2 text-sm">
+        <div class="flex justify-between"><dt class="text-slate-500">% Asistencia</dt><dd class="font-semibold text-slate-800">{{ att.attendance_rate_current|floatformat:1|default:"—" }}%</dd></div>
+        <div class="flex justify-between"><dt class="text-slate-500">Ausencias (30d)</dt><dd class="font-semibold {% if att.absences_last_30_days > 3 %}text-red-700{% else %}text-slate-800{% endif %}">{{ att.absences_last_30_days|default:"—" }}</dd></div>
+        <div class="flex justify-between"><dt class="text-slate-500">Entrega de tareas</dt><dd class="font-semibold text-slate-800">{{ att.assignment_submission_rate|floatformat:1|default:"—" }}%</dd></div>
+        <div class="flex justify-between"><dt class="text-slate-500">Logins plataforma</dt><dd class="font-semibold text-slate-800">{{ att.platform_login_frequency|default:"—" }}</dd></div>
+      </dl>
+    </div>
+    {% endif %}
+
+  </div>
+  {% endif %}
+
+  <!-- ── Acciones de estado ────────────────────────────────────── -->
+  {% if alert.status == 'new' or alert.status == 'in_review' %}
+  <div class="bg-white rounded-xl border border-slate-200 shadow-sm p-6">
+    <h2 class="font-display font-semibold text-slate-900 mb-4">Cambiar Estado de Alerta</h2>
+    <form method="post" action="/alerts/{{ alert.pk }}/action/" class="space-y-3">
+      {% csrf_token %}
+      <div>
+        <label class="block text-sm font-medium text-slate-700 mb-1">Notas (opcional)</label>
+        <textarea name="notes" rows="2"
+                  class="w-full border border-slate-300 rounded-lg px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-blue-500"
+                  placeholder="Observaciones sobre la acción..."></textarea>
+      </div>
+      <div class="flex flex-wrap gap-2">
+        {% if alert.status == 'new' %}
+        <button type="submit" name="action" value="mark_in_review"
+                class="inline-flex items-center gap-2 px-4 py-2 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
+          <i data-lucide="arrow-up-right" class="w-4 h-4"></i> Tomar Caso
+        </button>
+        {% endif %}
+        <button type="submit" name="action" value="resolve"
+                class="inline-flex items-center gap-2 px-4 py-2 bg-green-600 text-white text-sm font-semibold rounded-lg hover:bg-green-700 transition-colors shadow-sm">
+          <i data-lucide="check-circle" class="w-4 h-4"></i> Marcar Resuelta
+        </button>
+        <button type="submit" name="action" value="dismiss"
+                class="inline-flex items-center gap-2 px-4 py-2 border border-slate-300 text-slate-700 text-sm font-semibold rounded-lg hover:bg-slate-50 transition-colors">
+          <i data-lucide="x" class="w-4 h-4"></i> Descartar
+        </button>
+      </div>
+    </form>
+  </div>
+  {% endif %}
+
+  <!-- ── Intervenciones ────────────────────────────────────────── -->
+  <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+    <!-- Timeline de intervenciones -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+      <div class="px-6 py-4 border-b border-slate-100">
+        <h2 class="font-display font-semibold text-slate-900">Historial de Intervenciones</h2>
+      </div>
+      {% if interventions %}
+      <div class="divide-y divide-slate-100">
+        {% for iv in interventions %}
+        <div class="px-6 py-4">
+          <div class="flex items-center gap-2 mb-1">
+            {% if iv.outcome == 'commitment' %}
+              <span class="px-2 py-0.5 text-xs bg-green-100 text-green-700 rounded-full font-semibold">Con compromiso</span>
+            {% elif iv.outcome == 'no_change' %}
+              <span class="px-2 py-0.5 text-xs bg-yellow-100 text-yellow-700 rounded-full font-semibold">Sin cambio</span>
+            {% elif iv.outcome == 'no_answer' %}
+              <span class="px-2 py-0.5 text-xs bg-slate-100 text-slate-600 rounded-full font-semibold">Sin respuesta</span>
+            {% else %}
+              <span class="px-2 py-0.5 text-xs bg-slate-100 text-slate-500 rounded-full">No aplica</span>
+            {% endif %}
+            <span class="text-xs text-slate-400">{{ iv.contact_date|date:"d M Y" }}</span>
+          </div>
+          {% if iv.notes %}
+          <p class="text-sm text-slate-600">{{ iv.notes }}</p>
+          {% endif %}
+        </div>
+        {% endfor %}
+      </div>
+      {% else %}
+      <div class="px-6 py-8 text-center text-slate-400 text-sm">
+        <i data-lucide="message-square" class="w-8 h-8 mx-auto mb-2 text-slate-300"></i>
+        Sin intervenciones registradas aún.
+      </div>
+      {% endif %}
+    </div>
+
+    <!-- Formulario: registrar intervención -->
+    <div class="bg-white rounded-xl border border-slate-200 shadow-sm">
+      <div class="px-6 py-4 border-b border-slate-100">
+        <h2 class="font-display font-semibold text-slate-900">Registrar Intervención</h2>
+      </div>
+      <form method="post" action="/alerts/{{ alert.pk }}/intervene/" class="p-6 space-y-4">
+        {% csrf_token %}
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">{{ intervention_form.contact_date.label }}</label>
+          {{ intervention_form.contact_date }}
+          {% if intervention_form.contact_date.errors %}
+            <p class="text-xs text-red-600 mt-1">{{ intervention_form.contact_date.errors|join:", " }}</p>
+          {% endif %}
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">{{ intervention_form.outcome.label }}</label>
+          {{ intervention_form.outcome }}
+          {% if intervention_form.outcome.errors %}
+            <p class="text-xs text-red-600 mt-1">{{ intervention_form.outcome.errors|join:", " }}</p>
+          {% endif %}
+        </div>
+
+        <div>
+          <label class="block text-sm font-medium text-slate-700 mb-1">{{ intervention_form.notes.label }}</label>
+          {{ intervention_form.notes }}
+          {% if intervention_form.notes.errors %}
+            <p class="text-xs text-red-600 mt-1">{{ intervention_form.notes.errors|join:", " }}</p>
+          {% endif %}
+        </div>
+
+        <button type="submit"
+                class="inline-flex items-center gap-2 px-5 py-2.5 bg-blue-600 text-white text-sm font-semibold rounded-lg hover:bg-blue-700 transition-colors shadow-sm">
+          <i data-lucide="plus" class="w-4 h-4"></i> Registrar Intervención
+        </button>
+      </form>
+    </div>
+
+  </div>
+
+  <div class="flex">
+    <a href="/alerts/"
+       class="inline-flex items-center gap-2 px-4 py-2 text-sm font-medium text-slate-600 border border-slate-300 rounded-lg hover:bg-slate-50 transition-colors">
+      <i data-lucide="arrow-left" class="w-4 h-4"></i> Volver a Alertas
+    </a>
+  </div>
+
+</div>
+{% endblock %}

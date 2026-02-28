@@ -5,6 +5,10 @@ Options:
   --layer <name>    Train only one layer (academic|engagement|financial|enrollment)
   --force-download  Re-download UCI dataset
   --quiet           Suppress detailed output
+
+Dataset source priority:
+  1) ml_artifacts/datasets/Dataset_Entrenamiento_IRA.xlsx
+  2) UCI fallback dataset
 """
 
 from django.core.management.base import BaseCommand, CommandError
@@ -14,7 +18,10 @@ from ml.training.pipeline import run_full_pipeline, run_single_layer
 
 
 class Command(BaseCommand):
-    help = 'Entrena los modelos KMeans + IsolationForest del sistema IRA con el dataset UCI'
+    help = (
+        'Entrena los modelos KMeans + IsolationForest del sistema IRA '
+        '(usa Dataset_Entrenamiento_IRA.xlsx si existe; si no, UCI).'
+    )
 
     def add_arguments(self, parser):
         parser.add_argument(
