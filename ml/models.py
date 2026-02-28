@@ -144,3 +144,95 @@ class StudentRiskProfile(models.Model):
 
     def __str__(self):
         return f"{self.student.student_id} | {self.enrollment_semester} | {self.risk_level} ({self.total_risk_score:.2f})"
+
+
+# ---------------------------------------------------------------------------
+# Entrenamiento continuo
+# ---------------------------------------------------------------------------
+
+class TrainingRun(models.Model):
+    """Registro de cada ejecución de reentrenamiento de modelos."""
+
+    STATUS_CHOICES = [
+        ('running',   'En ejecución'),
+        ('completed', 'Completado'),
+        ('failed',    'Fallido'),
+        ('partial',   'Parcial (algunas capas fallaron)'),
+    ]
+    TRIGGER_CHOICES = [
+        ('manual',    'Manual'),
+        ('scheduled', 'Programado'),
+        ('import',    'Importación de datos'),
+    ]
+
+    trigger_source   = models.CharField(max_length=20, choices=TRIGGER_CHOICES, default='manual')
+    triggered_by     = models.CharField(max_length=100, blank=True,
+                                        help_text='Usuario o proceso que inició el reentrenamiento')
+    status           = models.CharField(max_length=20, choices=STATUS_CHOICES, default='running')
+    started_at       = models.DateTimeField(auto_now_add=True)
+    finished_at      = models.DateTimeField(null=True, blank=True)
+
+    # Capas procesadas en esta ejecución (nombres de AnomalyLayer)
+    layers_attempted = models.JSONField(default=list)
+    layers_activated = models.JSONField(default=list,
+                                        help_text='Capas donde el challenger superó al champion')
+    layers_rejected  = models.JSONField(default=list,
+                                        help_text='Capas donde el champion se mantuvo activo')
+
+    notes        = models.TextField(blank=True)
+    error_detail = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name        = 'Ejecución de Reentrenamiento'
+        verbose_name_plural = 'Ejecuciones de Reentrenamiento'
+        ordering            = ['-started_at']
+
+    def __str__(self):
+        layers = ', '.join(self.layers_attempted) or '—'
+        return f"TrainingRun #{self.pk} [{self.status}] {self.started_at:%Y-%m-%d %H:%M} — {layers}"
+
+
+class ModelEvaluation(models.Model):
+    """Comparación champion vs challenger para una capa en una ejecución de entrenamiento."""
+
+    OUTCOME_CHOICES = [
+        ('activated',   'Activado (challenger superó al champion)'),
+        ('rejected',    'Rechazado (champion se mantuvo)'),
+        ('forced',      'Activado (forzado por usuario)'),
+        ('first_model', 'Activado (primer modelo de la capa)'),
+    ]
+
+    training_run = models.ForeignKey(TrainingRun, on_delete=models.CASCADE,
+                                     related_name='evaluations')
+    challenger   = models.ForeignKey(LayerModel, on_delete=models.CASCADE,
+                                     related_name='evaluations_as_challenger')
+    champion     = models.ForeignKey(LayerModel, on_delete=models.SET_NULL,
+                                     null=True, blank=True,
+                                     related_name='evaluations_as_champion')
+
+    # Métricas del challenger
+    challenger_silhouette = models.FloatField()
+    challenger_n_clusters = models.IntegerField()
+    challenger_n_samples  = models.IntegerField()
+
+    # Métricas del champion anterior (null si no existía)
+    champion_silhouette = models.FloatField(null=True, blank=True)
+    champion_n_clusters = models.IntegerField(null=True, blank=True)
+    champion_n_samples  = models.IntegerField(null=True, blank=True)
+
+    # Diferencia: positivo → challenger mejor
+    silhouette_delta = models.FloatField(null=True, blank=True)
+
+    outcome      = models.CharField(max_length=20, choices=OUTCOME_CHOICES)
+    evaluated_at = models.DateTimeField(auto_now_add=True)
+    notes        = models.TextField(blank=True)
+
+    class Meta:
+        verbose_name        = 'Evaluación de Modelo'
+        verbose_name_plural = 'Evaluaciones de Modelo'
+        ordering            = ['-evaluated_at']
+
+    def __str__(self):
+        layer = self.challenger.layer.name
+        delta = f'{self.silhouette_delta:+.4f}' if self.silhouette_delta is not None else '—'
+        return f"Eval {layer} v{self.challenger.version} [{self.outcome}] Δ={delta}"

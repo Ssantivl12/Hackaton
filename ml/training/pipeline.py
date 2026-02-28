@@ -1,6 +1,6 @@
 """
-Orquestador del pipeline de entrenamiento IRA.
-Conecta dataset → trainer → BD → artefactos en disco.
+Orchestrator for IRA training pipeline.
+Connects dataset -> trainer -> DB -> artifact storage.
 """
 
 from django.conf import settings
@@ -12,51 +12,47 @@ from .trainer import RISK_SCORE_MAP, save_layer_artifacts, train_layer
 
 def run_full_pipeline(verbose: bool = True) -> dict:
     """
-    Ejecuta el pipeline completo de entrenamiento:
-      1. Carga dataset UCI
-      2. Para cada capa: prepara features → entrena → guarda artefactos → persiste en BD
-    Retorna dict con métricas por capa.
+    Execute full training pipeline:
+      1. Load UCI dataset
+      2. For each layer: prepare features -> train -> save artifacts -> persist in DB
+    Returns metrics per layer.
     """
-    log = print if verbose else lambda *a, **kw: None
+    log = print if verbose else (lambda *a, **kw: None)
 
-    log("=" * 60)
-    log("PIPELINE DE ENTRENAMIENTO IRA")
-    log("=" * 60)
+    log('=' * 60)
+    log('PIPELINE DE ENTRENAMIENTO IRA')
+    log('=' * 60)
 
-    log("\n[1/2] Cargando dataset UCI...")
+    log('\n[1/2] Cargando dataset UCI...')
     df = load_uci_dataset()
     target = df['Target']
 
     results = {}
 
     for layer_name, config in LAYER_CONFIG.items():
-        log(f"\n{'─' * 50}")
+        log(f"\n{'-' * 50}")
         log(f"Capa: {config['display_name'].upper()}")
-        log(f"{'─' * 50}")
+        log(f"{'-' * 50}")
 
-        # --- Features ---
         features_df = prepare_layer_features(df, layer_name)
         log(f"Features ({len(features_df.columns)}): {list(features_df.columns)}")
 
-        # --- Entrenamiento ---
-        log("Entrenando KMeans + Isolation Forest...")
+        log('Entrenando KMeans + Isolation Forest...')
         artifacts = train_layer(features_df, layer_name, target_series=target)
 
-        log(f"  K óptimo      : {artifacts['n_clusters']}")
-        log(f"  Silhouette    : {artifacts['silhouette_score']}")
-        log(f"  Silhouette/k  : {artifacts['silhouette_by_k']}")
-        log(f"  Riesgo/clúster: {artifacts['cluster_risk_labels']}")
-        log(f"  Dropout/clúster: {artifacts['dropout_by_cluster']}")
-        log(f"  Dist. clústeres: {artifacts['cluster_counts']}")
+        log(f"  K optimo        : {artifacts['n_clusters']}")
+        log(f"  Silhouette      : {artifacts['silhouette_score']}")
+        log(f"  Silhouette/k    : {artifacts['silhouette_by_k']}")
+        log(f"  Riesgo/cluster  : {artifacts['cluster_risk_labels']}")
+        log(f"  Dropout/cluster : {artifacts['dropout_by_cluster']}")
+        log(f"  Dist. clusters  : {artifacts['cluster_counts']}")
 
-        # --- Guardar artefactos ---
         version = _get_next_version(layer_name)
         artifacts_path = save_layer_artifacts(artifacts, layer_name, version, settings.BASE_DIR)
-        log(f"  Artefactos → {artifacts_path}")
+        log(f'  Artefactos -> {artifacts_path}')
 
-        # --- Persistir en BD ---
         _save_to_db(layer_name, config, artifacts, version, artifacts_path)
-        log("  BD ✓")
+        log('  BD OK')
 
         results[layer_name] = {
             'n_clusters': artifacts['n_clusters'],
@@ -67,18 +63,18 @@ def run_full_pipeline(verbose: bool = True) -> dict:
         }
 
     log(f"\n{'=' * 60}")
-    log("ENTRENAMIENTO COMPLETADO")
+    log('ENTRENAMIENTO COMPLETADO')
     log(f"{'=' * 60}\n")
     return results
 
 
 def run_single_layer(layer_name: str, verbose: bool = True) -> dict:
-    """Entrena únicamente la capa especificada."""
+    """Train only the specified layer."""
     if layer_name not in LAYER_CONFIG:
         raise ValueError(f"Capa '{layer_name}' no existe. Opciones: {list(LAYER_CONFIG.keys())}")
 
-    log = print if verbose else lambda *a, **kw: None
-    log(f"Entrenando capa: {layer_name}")
+    log = print if verbose else (lambda *a, **kw: None)
+    log(f'Entrenando capa: {layer_name}')
 
     df = load_uci_dataset()
     features_df = prepare_layer_features(df, layer_name)
@@ -93,11 +89,12 @@ def run_single_layer(layer_name: str, verbose: bool = True) -> dict:
 
 
 # ---------------------------------------------------------------------------
-# Helpers privados
+# Internal helpers
 # ---------------------------------------------------------------------------
 
 def _get_next_version(layer_name: str) -> int:
     from ml.models import AnomalyLayer, LayerModel
+
     try:
         layer = AnomalyLayer.objects.get(name=layer_name)
         last = LayerModel.objects.filter(layer=layer).order_by('-version').first()
@@ -106,11 +103,29 @@ def _get_next_version(layer_name: str) -> int:
         return 1
 
 
-def _save_to_db(layer_name: str, config: dict, artifacts: dict, version: int, artifacts_path: str):
+def _save_to_db(
+    layer_name: str,
+    config: dict,
+    artifacts: dict,
+    version: int,
+    artifacts_path: str,
+    activate_immediately: bool = True,
+):
+    """
+    Persist AnomalyLayer, LayerModel and ClusterProfiles in DB.
+
+    Args:
+        activate_immediately: if True (original behavior), deactivate previous
+            versions and activate new model. If False, create as inactive and
+            let caller decide activation (champion/challenger).
+
+    Returns:
+        tuple (LayerModel, old_champion_or_None)
+    """
     from pathlib import Path
+
     from ml.models import AnomalyLayer, ClusterProfile, LayerModel
 
-    # 1. AnomalyLayer — crear o actualizar configuración
     layer, _ = AnomalyLayer.objects.update_or_create(
         name=layer_name,
         defaults={
@@ -122,10 +137,11 @@ def _save_to_db(layer_name: str, config: dict, artifacts: dict, version: int, ar
         },
     )
 
-    # 2. Desactivar versiones anteriores
-    LayerModel.objects.filter(layer=layer).update(is_active=False)
+    old_champion = LayerModel.objects.filter(layer=layer, is_active=True).first()
 
-    # 3. Nuevo LayerModel
+    if activate_immediately:
+        LayerModel.objects.filter(layer=layer).update(is_active=False)
+
     base = Path(artifacts_path)
     layer_model = LayerModel.objects.create(
         layer=layer,
@@ -138,10 +154,9 @@ def _save_to_db(layer_name: str, config: dict, artifacts: dict, version: int, ar
         contamination=artifacts['contamination'],
         n_samples=artifacts['n_samples'],
         trained_on=timezone.now(),
-        is_active=True,
+        is_active=activate_immediately,
     )
 
-    # 4. ClusterProfiles
     for cluster_id, risk_label in artifacts['cluster_risk_labels'].items():
         ClusterProfile.objects.create(
             layer_model=layer_model,
@@ -152,3 +167,5 @@ def _save_to_db(layer_name: str, config: dict, artifacts: dict, version: int, ar
             auto_labeled=True,
             student_count=artifacts['cluster_counts'].get(int(cluster_id), 0),
         )
+
+    return layer_model, old_champion

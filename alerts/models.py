@@ -26,6 +26,14 @@ class Alert(models.Model):
     risk_level = models.CharField(max_length=20, choices=RISK_LEVEL_CHOICES)
     status = models.CharField(max_length=20, choices=STATUS_CHOICES, default='new')
 
+    # Acción sugerida por el motor de decisiones al crear la alerta.
+    # Generada automáticamente — guía de primera intervención para el consejero.
+    suggested_action = models.TextField(blank=True)
+
+    # Contexto de trigger por capa: {"academic": "both", "engagement": "behavioral"}
+    # Permite al motor de reglas afinar las recomendaciones sin releer los scores.
+    trigger_context = models.JSONField(default=dict, blank=True)
+
     created_at = models.DateTimeField(auto_now_add=True)
     reviewed_at = models.DateTimeField(null=True, blank=True)
     reviewed_by = models.ForeignKey(

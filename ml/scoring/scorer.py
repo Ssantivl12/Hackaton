@@ -9,6 +9,7 @@ Score global → suma ponderada de capas activas → risk_level
 """
 
 import numpy as np
+from pathlib import Path
 
 from ml.training.trainer import RISK_SCORE_MAP, load_layer_artifacts
 
@@ -40,8 +41,10 @@ def score_single_layer(features_df, layer_model) -> dict:
         dict con cluster_id, cluster_risk_score, anomaly_score,
               final_layer_score, trigger_type, cluster_profile_id
     """
-    # Cargar artefactos desde disco
-    artifacts = load_layer_artifacts(layer_model.scaler_path.replace('/scaler.pkl', ''))
+    # Cargar artefactos desde disco. Usar Path.parent evita problemas de separador
+    # en Windows (e.g., "\" en vez de "/").
+    artifacts_dir = Path(layer_model.scaler_path).parent
+    artifacts = load_layer_artifacts(str(artifacts_dir))
     scaler   = artifacts['scaler']
     kmeans   = artifacts['kmeans']
     iforest  = artifacts['iforest']

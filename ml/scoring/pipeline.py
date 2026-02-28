@@ -98,8 +98,15 @@ def score_student(student, enrollment_semester: str, verbose: bool = False) -> d
     )
     risk_profile.triggered_layers.set(triggered_layers)
 
-    # Generar Alert si aplica
-    alert = _generate_alert_if_needed(student, risk_profile, enrollment_semester)
+    # Generar Alert si aplica — pasar trigger_context para reglas de acción
+    trigger_context = {
+        name: data['trigger_type']
+        for name, data in layer_results.items()
+        if data.get('trigger_type', 'none') != 'none'
+    }
+    alert = _generate_alert_if_needed(
+        student, risk_profile, enrollment_semester, trigger_context
+    )
 
     return {
         'status':       'ok',
@@ -140,20 +147,68 @@ def score_all_students(enrollment_semester: str, verbose: bool = True) -> dict:
 # Generación de alertas
 # ---------------------------------------------------------------------------
 
-def _generate_alert_if_needed(student, risk_profile, enrollment_semester):
-    """Crea o actualiza una alerta si el risk_level es medium o superior."""
+def _generate_alert_if_needed(student, risk_profile, enrollment_semester, trigger_context=None):
+    """
+    Crea o actualiza una alerta si el risk_level es medium o superior.
+
+    Reglas de actualización:
+      - Si la alerta NO existe: se crea con status='new', suggested_action y trigger_context.
+      - Si la alerta YA existe: se actualizan risk_profile, risk_level y trigger_context,
+        pero el status NO se resetea para no destruir el progreso de intervención en curso.
+      - Si la alerta resuelta/descartada reaparece con nivel mayor: se reactiva a 'new'.
+    """
+    from alerts.decisions import build_suggested_action
     from alerts.models import Alert
 
     if risk_profile.risk_level == 'low':
         return None
 
-    alert, created = Alert.objects.update_or_create(
+    trigger_context = trigger_context or {}
+    triggered_layer_names = list(
+        risk_profile.triggered_layers.values_list('name', flat=True)
+    )
+
+    existing = Alert.objects.filter(
         student=student,
         enrollment_semester=enrollment_semester,
-        defaults={
-            'risk_profile':  risk_profile,
-            'risk_level':    risk_profile.risk_level,
-            'status':        'new',
-        },
-    )
-    return alert
+    ).first()
+
+    if existing is None:
+        # Primera vez: crear con acción sugerida completa
+        suggested = build_suggested_action(
+            risk_level=risk_profile.risk_level,
+            trigger_context=trigger_context,
+            triggered_layers=triggered_layer_names,
+        )
+        return Alert.objects.create(
+            student=student,
+            enrollment_semester=enrollment_semester,
+            risk_profile=risk_profile,
+            risk_level=risk_profile.risk_level,
+            trigger_context=trigger_context,
+            suggested_action=suggested,
+            status='new',
+        )
+
+    # Alerta existente: actualizar datos de riesgo sin tocar status
+    existing.risk_profile   = risk_profile
+    existing.risk_level     = risk_profile.risk_level
+    existing.trigger_context = trigger_context
+
+    # Reactivar solo si estaba cerrada y el riesgo volvió a nivel relevante
+    if existing.status in ('resolved', 'dismissed'):
+        existing.status         = 'new'
+        existing.reviewed_at    = None
+        existing.reviewed_by    = None
+        # Regenerar acción sugerida al reabrir
+        existing.suggested_action = build_suggested_action(
+            risk_level=risk_profile.risk_level,
+            trigger_context=trigger_context,
+            triggered_layers=triggered_layer_names,
+        )
+
+    existing.save(update_fields=[
+        'risk_profile', 'risk_level', 'trigger_context',
+        'status', 'reviewed_at', 'reviewed_by', 'suggested_action',
+    ])
+    return existing

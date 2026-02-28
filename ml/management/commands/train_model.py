@@ -1,10 +1,10 @@
 """
 Management command: python manage.py train_model
 
-Opciones:
-  --layer <name>    Entrena solo la capa indicada (academic|engagement|financial|enrollment)
-  --force-download  Re-descarga el dataset UCI aunque ya exista localmente
-  --quiet           Suprime el output detallado
+Options:
+  --layer <name>    Train only one layer (academic|engagement|financial|enrollment)
+  --force-download  Re-download UCI dataset
+  --quiet           Suppress detailed output
 """
 
 from django.core.management.base import BaseCommand, CommandError
@@ -21,7 +21,7 @@ class Command(BaseCommand):
             '--layer',
             type=str,
             choices=list(LAYER_CONFIG.keys()),
-            help='Entrenar solo una capa específica',
+            help='Entrenar solo una capa especifica',
         )
         parser.add_argument(
             '--force-download',
@@ -37,28 +37,27 @@ class Command(BaseCommand):
     def handle(self, *args, **options):
         verbose = not options['quiet']
 
-        # Descarga forzada si se solicita
         if options['force_download']:
             self.stdout.write('Forzando re-descarga del dataset UCI...')
             download_dataset(force=True)
 
-        self.stdout.write(self.style.MIGRATE_HEADING(
-            '\nIniciando pipeline de entrenamiento IRA...\n'
-        ))
+        self.stdout.write(self.style.MIGRATE_HEADING('\nIniciando pipeline de entrenamiento IRA...\n'))
 
         try:
             if options['layer']:
-                # Entrenar capa específica
                 artifacts = run_single_layer(options['layer'], verbose=verbose)
-                self._print_layer_summary({options['layer']: {
-                    'n_clusters': artifacts['n_clusters'],
-                    'silhouette': artifacts['silhouette_score'],
-                    'cluster_risks': artifacts['cluster_risk_labels'],
-                    'dropout_by_cluster': artifacts['dropout_by_cluster'],
-                    'n_samples': artifacts['n_samples'],
-                }})
+                self._print_layer_summary(
+                    {
+                        options['layer']: {
+                            'n_clusters': artifacts['n_clusters'],
+                            'silhouette': artifacts['silhouette_score'],
+                            'cluster_risks': artifacts['cluster_risk_labels'],
+                            'dropout_by_cluster': artifacts['dropout_by_cluster'],
+                            'n_samples': artifacts['n_samples'],
+                        }
+                    }
+                )
             else:
-                # Entrenar todas las capas
                 results = run_full_pipeline(verbose=verbose)
                 self._print_layer_summary(results)
 
@@ -69,13 +68,10 @@ class Command(BaseCommand):
 
     def _print_layer_summary(self, results: dict):
         self.stdout.write(self.style.MIGRATE_HEADING('\n  Resumen por capa:'))
-        self.stdout.write(f"  {'Capa':<15} {'k':>4}  {'Silhouette':>12}  {'Riesgo / Clúster'}")
-        self.stdout.write('  ' + '─' * 70)
+        self.stdout.write(f"  {'Capa':<15} {'k':>4}  {'Silhouette':>12}  {'Riesgo / Cluster'}")
+        self.stdout.write('  ' + '-' * 70)
         for layer, m in results.items():
-            risks = ' | '.join(
-                f"C{cid}={label}"
-                for cid, label in m['cluster_risks'].items()
-            )
+            risks = ' | '.join(f"C{cid}={label}" for cid, label in m['cluster_risks'].items())
             self.stdout.write(
                 f"  {layer:<15} {m['n_clusters']:>4}  {m['silhouette']:>12.4f}  {risks}"
             )

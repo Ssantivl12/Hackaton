@@ -37,6 +37,8 @@ ml_artifacts/
 # IDE
 .vscode/
 .idea/
+.claude/
+.codex/
 *.swp
 *.swo
 *~

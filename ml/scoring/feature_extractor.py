@@ -81,6 +81,29 @@ class StudentFeatureExtractor:
         """Verifica que al menos un registro esté disponible para el semestre."""
         return any([self.acad, self.att, self.fin, self.enr])
 
+    def _has_enrollment_context(self) -> bool:
+        """
+        Regla explícita de disponibilidad para la capa enrollment:
+          1) Si existe EnrollmentRecord del semestre, la capa está disponible.
+          2) Si no existe EnrollmentRecord, igual se habilita solo si hay contexto
+             suficiente para construir señales reales:
+             - edad o estado civil del estudiante, o
+             - distancia/tipo de vivienda en FinancialRecord.
+        """
+        if self.enr:
+            return True
+
+        if self.student.age is not None or self.student.civil_status is not None:
+            return True
+
+        if self.fin and (
+            self.fin.distance_to_campus_km is not None
+            or self.fin.housing_type is not None
+        ):
+            return True
+
+        return False
+
     def available_layers(self) -> list[str]:
         """Retorna las capas con datos suficientes para scoring."""
         layers = []
@@ -90,7 +113,7 @@ class StudentFeatureExtractor:
             layers.append('engagement')
         if self.fin:
             layers.append('financial')
-        if self.enr or self.student:
+        if self._has_enrollment_context():
             layers.append('enrollment')
         return layers
 

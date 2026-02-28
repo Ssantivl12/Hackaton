@@ -13,6 +13,21 @@ https://docs.djangoproject.com/en/6.0/ref/settings/
 from pathlib import Path
 from decouple import config
 
+
+def _parse_bool(value) -> bool:
+    """Parse booleans defensively from env strings without raising exceptions."""
+    if isinstance(value, bool):
+        return value
+
+    token = str(value).strip().lower()
+    if token in {'1', 'true', 't', 'yes', 'y', 'on'}:
+        return True
+    if token in {'0', 'false', 'f', 'no', 'n', 'off', ''}:
+        return False
+
+    # Fallback for unexpected values like "release".
+    return False
+
 # Build paths inside the project like this: BASE_DIR / 'subdir'.
 BASE_DIR = Path(__file__).resolve().parent.parent
 
@@ -24,7 +39,7 @@ BASE_DIR = Path(__file__).resolve().parent.parent
 SECRET_KEY = config('SECRET_KEY')
 
 # SECURITY WARNING: don't run with debug turned on in production!
-DEBUG = config('DEBUG', default=False, cast=bool)
+DEBUG = _parse_bool(config('DEBUG', default='False'))
 
 ALLOWED_HOSTS = config('ALLOWED_HOSTS', default='', cast=lambda v: [s.strip() for s in v.split(',') if s])
 
@@ -132,3 +147,11 @@ USE_TZ = True
 # https://docs.djangoproject.com/en/6.0/howto/static-files/
 
 STATIC_URL = 'static/'
+
+# ---------------------------------------------------------------------------
+# Import-triggered retraining
+# ---------------------------------------------------------------------------
+# Number of successfully processed ImportBatch records (since the last
+# import-triggered TrainingRun) required to automatically start retraining.
+# Set to 0 to disable automatic retraining.
+RETRAIN_AFTER_N_IMPORTS = 5
